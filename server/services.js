@@ -46,6 +46,7 @@ function jobView(j, { detail = false } = {}) {
     deadline: j.deadline,
     short_description: j.short_description || String(j.description || '').slice(0, 180),
     is_demo: !!j.is_demo,
+    skills: splitList(j.skills),
     status: j.status,
     accepting: isAccepting(j)
   };

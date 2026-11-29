@@ -175,6 +175,43 @@
       .then(function () { location.href = '/' + area + '-portal/login'; });
   });
 
+  /* ---------- saved jobs (heart button) ---------- */
+  CT.saved = { ids: new Set(), loggedIn: false };
+  CT.saved.init = function () {
+    return CT.session().then(function (s) {
+      if (!s.user || s.user.role !== 'student') return;
+      return CT.api('GET', '/api/student/saved-jobs/ids').then(function (r) { CT.saved.ids = new Set(r.ids); CT.saved.loggedIn = true; });
+    }).catch(function () { /* anonymous visitors simply cannot save */ });
+  };
+  CT.saveBtn = function (id) {
+    return '<button type="button" class="cx-save" data-save-job="' + id + '" aria-pressed="false" aria-label="Save job" title="Save job">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg><span>Save</span></button>';
+  };
+  CT.saved.paint = function (root) {
+    Array.prototype.forEach.call((root || document).querySelectorAll('[data-save-job]'), function (b) {
+      var on = CT.saved.ids.has(Number(b.getAttribute('data-save-job')));
+      b.classList.toggle('is-saved', on); b.setAttribute('aria-pressed', String(on));
+      b.setAttribute('aria-label', on ? 'Remove saved job' : 'Save job'); b.title = on ? 'Remove from saved jobs' : 'Save job';
+      var t = b.querySelector('span'); if (t) t.textContent = on ? 'Saved' : 'Save';
+    });
+  };
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-save-job]'); if (!b) return;
+    ev.preventDefault();
+    if (!CT.saved.loggedIn) {
+      CT.toast('Please log in as a Job Seeker to save jobs.', true);
+      setTimeout(function () { location.href = '/student-portal/login'; }, 1300);
+      return;
+    }
+    var id = Number(b.getAttribute('data-save-job')); var was = CT.saved.ids.has(id);
+    b.disabled = true;
+    CT.api(was ? 'DELETE' : 'POST', was ? '/api/student/saved-jobs/' + id : '/api/student/saved-jobs', was ? undefined : { job_id: id }).then(function () {
+      if (was) CT.saved.ids.delete(id); else CT.saved.ids.add(id);
+      CT.saved.paint(document); CT.toast(was ? 'Removed from saved jobs' : 'Job saved');
+      document.dispatchEvent(new CustomEvent('cx:saved-changed', { detail: { id: id, saved: !was } }));
+    }).catch(function (e) { CT.toast(e.message, true); }).then(function () { b.disabled = false; });
+  });
+
   /* Floating WhatsApp button: rise above the footer bar so it never covers the social icons. */
   function liftWhatsapp() {
     var wa = document.querySelector('.cx-wa');

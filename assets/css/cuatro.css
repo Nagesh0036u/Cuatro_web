@@ -592,3 +592,56 @@ select option, select optgroup { background: #0F1730; color: #F3EEE6; }
 .cf-group .cx-upload .cx-upload__btn { display: flex !important; flex-direction: row; align-items: center; margin: 0; }
 .cf-group .cx-upload .cx-upload__none { display: flex !important; flex-direction: row; align-items: center; }
 .cx-upload__ico { width: 28px; flex: 0 0 28px; }
+
+/* ===================== Careers: advanced filters, active filters, save button ===================== */
+.cuatro-filter__grid--top { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 767px) { .cuatro-filter__grid--top { grid-template-columns: 1fr; } }
+.cx-filter-toggle { display: inline-flex; align-items: center; gap: 8px; margin: 6px 0 12px; padding: 10px 18px; border-radius: 12px; cursor: pointer; font-weight: 700;
+  color: #F3EEE6; background: rgba(143, 163, 199, 0.1); border: 1px solid rgba(143, 163, 199, 0.3); }
+.cx-filter-toggle b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #E8743B; color: #0A0F1E; font-size: 12px; }
+.cx-filter-toggle b[hidden] { display: none; }
+.cx-fpanel { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.cx-fpanel[hidden] { display: none; }
+.cx-fgroup { min-width: 0; margin: 0; padding: 14px 16px; border: 1px solid rgba(143, 163, 199, 0.2); border-radius: 14px; background: rgba(10, 15, 30, 0.35); }
+.cx-fgroup--wide { grid-column: span 2; }
+.cx-fgroup > legend { float: none; width: auto; margin: 0 0 8px; padding: 0 6px; font-size: 14px; font-weight: 700; color: #F3EEE6; }
+.cx-fgroup select { width: 100%; margin-bottom: 8px; }
+.cx-fgroup__search { width: 100%; margin-bottom: 8px; height: 40px; padding: 0 12px; border-radius: 10px; }
+.cx-fgroup__list { display: grid; gap: 4px; }
+.cx-fgroup__list--scroll { max-height: 170px; overflow-y: auto; grid-template-columns: repeat(2, minmax(0, 1fr)); padding-right: 4px; }
+.cx-check2 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 2px; font-size: 14px; font-weight: 500; color: #A9B8D6; cursor: pointer; }
+.cx-check2[hidden] { display: none; }
+.cx-check2 input { width: 17px; height: 17px; accent-color: #E8743B; flex: 0 0 auto; }
+.cx-check2:hover { color: #F3EEE6; }
+@media (max-width: 1199px) { .cx-fpanel { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 575px) { .cx-fpanel { grid-template-columns: 1fr; } .cx-fgroup--wide { grid-column: auto; } .cx-fgroup__list--scroll { grid-template-columns: 1fr; } }
+.cx-active { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 14px; }
+.cx-active:empty { display: none; }
+.cx-active__label { font-weight: 700; color: #8FA3C7; font-size: 14px; margin-right: 4px; }
+.cx-chip--btn { cursor: pointer; font-family: inherit; }
+.cx-chip--btn:hover { background: rgba(232, 116, 59, 0.4); }
+.cx-clear { border: 0; background: transparent; color: #E8743B; font-weight: 700; text-decoration: underline; cursor: pointer; padding: 6px 8px; }
+#job-list.is-loading { opacity: 0.55; transition: opacity 0.2s; }
+
+.cx-job-top { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.cx-job-top__text { flex: 1; min-width: 0; }
+.cx-job-top__text p { margin: 0; }
+.cx-job-company { color: #F3EEE6; font-weight: 700; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cx-logo { flex: 0 0 46px; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; font-weight: 800; font-size: 16px; color: #0A0F1E; background: linear-gradient(135deg, #8FA3C7, #F3EEE6); }
+.cx-save { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; cursor: pointer; font-weight: 700; font-size: 13px;
+  color: #A9B8D6; background: transparent; border: 1px solid rgba(143, 163, 199, 0.35); transition: all 0.2s; }
+.cx-save svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.cx-save:hover { color: #F3EEE6; border-color: #E8743B; }
+.cx-save.is-saved { color: #0A0F1E; background: #E8743B; border-color: #E8743B; }
+.cx-save.is-saved svg { fill: currentColor; }
+.cx-save[disabled] { opacity: 0.6; cursor: wait; }
+.cx-save:focus-visible { outline: 2px solid #F3EEE6; outline-offset: 2px; }
+.cx-detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+/* checkboxes inside filter lists must stay real checkboxes (the generic form-field styling would stretch them) */
+.cuatro-filter .cx-check2 input[type=checkbox], .cuatro-form .cx-check2 input[type=checkbox],
+.cx-upload__none input[type=checkbox], .cx-check input[type=checkbox] {
+  width: 18px !important; height: 18px !important; min-height: 0 !important; padding: 0 !important; margin: 0;
+  flex: 0 0 18px; appearance: auto; -webkit-appearance: checkbox; border-radius: 4px; background: transparent; accent-color: #E8743B;
+}
+.cx-check2 span { line-height: 1.3; }

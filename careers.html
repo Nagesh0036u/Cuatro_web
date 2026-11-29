@@ -149,29 +149,34 @@
                 </div>
 
                 <form class="cuatro-filter" id="job-filter" autocomplete="off" role="search">
-                    <div class="cuatro-filter__grid">
+                    <div class="cuatro-filter__grid cuatro-filter__grid--top">
                         <div class="cf-group"><label for="title">Job title</label><input type="text" id="title" name="title" placeholder="e.g. Python Developer"></div>
-                        <div class="cf-group"><label for="keyword">Keyword</label><input type="text" id="keyword" name="keyword" placeholder="Skill, tool or keyword"></div>
-                        <div class="cf-group"><label for="category">Category</label><select id="category" name="category" ><option value="">Any</option></select></div>
-                        <div class="cf-group"><label for="location">Location</label><input type="text" id="location" name="location" placeholder="City or region"></div>
-                        <div class="cf-group"><label for="type">Employment type</label><select id="type" name="type" ><option value="">Any</option></select></div>
-                        <div class="cf-group"><label for="experience">Experience level</label><select id="experience" name="experience" ><option value="">Any</option></select></div>
-                        <div class="cf-group"><label for="mode">Remote / Hybrid / On-site</label><select id="mode" name="mode" ><option value="">Any</option></select></div>
-                        <div class="cf-group"><label for="salaryMin">Minimum salary</label>
-                            <select id="salaryMin" name="salaryMin">
-                                <option value="">Any</option>
-                                <option value="200000">&#8377;2 LPA and above</option>
-                                <option value="400000">&#8377;4 LPA and above</option>
-                                <option value="600000">&#8377;6 LPA and above</option>
-                                <option value="1000000">&#8377;10 LPA and above</option>
-                                <option value="1500000">&#8377;15 LPA and above</option>
-                            </select></div>
+                        <div class="cf-group"><label for="keyword">Keyword</label><input type="text" id="keyword" name="keyword" placeholder="Skill, tool or company"></div>
+                        <div class="cf-group"><label for="skills">Skills</label><input type="text" id="skills" name="skills" placeholder="e.g. Python, SQL (any of these)"></div>
+                    </div>
+                    <button type="button" class="cx-filter-toggle" id="filter-toggle" aria-expanded="true" aria-controls="filter-panel"><span>Filters</span> <b id="filter-count" hidden>0</b></button>
+                    <div class="cx-fpanel" id="filter-panel">
+                        <fieldset class="cx-fgroup cx-fgroup--wide"><legend>Location</legend>
+                            <input type="search" class="cx-fgroup__search" id="loc-search" placeholder="Search a city" aria-label="Search cities" autocomplete="off">
+                            <div class="cx-fgroup__list cx-fgroup__list--scroll" id="loc-list" data-group="location"></div></fieldset>
+                        <fieldset class="cx-fgroup"><legend>Employment type</legend><div class="cx-fgroup__list" id="type-list" data-group="type"></div></fieldset>
+                        <fieldset class="cx-fgroup"><legend>Work mode</legend><div class="cx-fgroup__list" id="mode-list" data-group="mode"></div></fieldset>
+                        <fieldset class="cx-fgroup"><legend>Experience level</legend><div class="cx-fgroup__list" id="exp-list" data-group="exp"></div></fieldset>
+                        <fieldset class="cx-fgroup"><legend>Salary per year</legend>
+                            <label class="cx-sr" for="salaryMin">Minimum salary</label>
+                            <select id="salaryMin" name="salaryMin"><option value="">Minimum: any</option><option value="200000">&#8377;2 LPA</option><option value="400000">&#8377;4 LPA</option><option value="600000">&#8377;6 LPA</option><option value="1000000">&#8377;10 LPA</option><option value="1500000">&#8377;15 LPA</option><option value="2500000">&#8377;25 LPA</option></select>
+                            <label class="cx-sr" for="salaryMax">Maximum salary</label>
+                            <select id="salaryMax" name="salaryMax"><option value="">Maximum: any</option><option value="400000">&#8377;4 LPA</option><option value="600000">&#8377;6 LPA</option><option value="1000000">&#8377;10 LPA</option><option value="1500000">&#8377;15 LPA</option><option value="2500000">&#8377;25 LPA</option><option value="5000000">&#8377;50 LPA</option></select></fieldset>
+                        <fieldset class="cx-fgroup"><legend>Posted</legend>
+                            <label class="cx-sr" for="postedWithin">Posted within</label>
+                            <select id="postedWithin" name="postedWithin"><option value="">Any time</option><option value="1">Last 24 hours</option><option value="7">Last 7 days</option><option value="15">Last 15 days</option><option value="30">Last 30 days</option></select></fieldset>
                     </div>
                     <div class="cuatro-filter__actions">
                         <button type="submit" class="ostech-btn">Search Jobs</button>
                         <button type="reset" class="ostech-btn ostech-btn--secondary" id="filter-reset">Reset</button>
                     </div>
                 </form>
+                <div class="cx-active" id="active-filters" aria-live="polite"></div>
 
                 <div class="cuatro-catbar">
                     <h4 class="cuatro-subhead">Browse by category</h4>

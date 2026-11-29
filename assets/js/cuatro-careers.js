@@ -4,10 +4,14 @@
   var CT = window.CT;
   var PAGE_SIZE = 9;
 
+  function initials(name) { return String(name || '?').split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0); }).join('').toUpperCase(); }
+
   function jobCard(j) {
     var applyHref = '/student-portal/apply?job=' + j.id;
+    var skills = (j.skills || []).slice(0, 4);
     return '<div class="col-md-6 col-xl-4"><article class="cuatro-job">' +
-      '<p class="cuatro-job__cat">' + CT.esc(j.category) + '</p>' +
+      '<div class="cx-job-top"><span class="cx-logo" aria-hidden="true">' + CT.esc(initials(j.company)) + '</span>' +
+      '<div class="cx-job-top__text"><p class="cuatro-job__cat">' + CT.esc(j.category) + '</p><p class="cx-job-company">' + CT.esc(j.company) + '</p></div>' + CT.saveBtn(j.id) + '</div>' +
       (j.is_demo ? '<span class="cuatro-badge cuatro-badge--demo">Demonstration listing</span>' : '') +
       '<h3 class="cuatro-job__title"><a href="job-details.html?id=' + j.id + '">' + CT.esc(j.title) + '</a></h3>' +
       '<ul class="cuatro-job__meta">' +
@@ -17,6 +21,7 @@
       (j.salary ? '<li><i class="fas fa-rupee-sign" aria-hidden="true"></i> ' + CT.esc(j.salary) + '</li>' : '') +
       '<li><i class="far fa-calendar-alt" aria-hidden="true"></i> Posted ' + CT.fmtDate(j.posted_at) + (j.deadline ? ' &middot; Apply by ' + CT.fmtDate(j.deadline) : '') + '</li>' +
       '</ul>' +
+      (skills.length ? CT.skillTags(skills) : '') +
       '<p class="cuatro-job__text">' + CT.esc(j.short_description) + '</p>' +
       '<div class="cuatro-job__actions">' +
       '<a class="ostech-btn ostech-btn--secondary" href="job-details.html?id=' + j.id + '">View Details</a>' +
@@ -30,26 +35,71 @@
     var count = document.getElementById('job-count');
     var pager = document.getElementById('job-pagination');
     var chips = document.getElementById('category-chips');
-    var fields = ['title', 'keyword', 'category', 'location', 'type', 'experience', 'mode', 'salaryMin'];
-    var state = { page: 1 };
-
-    function readUrl() {
-      var q = CT.qs();
-      fields.forEach(function (f) { if (q.get(f) && form.elements[f]) form.elements[f].value = q.get(f); });
-      state.page = parseInt(q.get('page'), 10) || 1;
-    }
+    var active = document.getElementById('active-filters');
+    var panel = document.getElementById('filter-panel');
+    var toggle = document.getElementById('filter-toggle');
+    var textFields = ['title', 'keyword', 'skills', 'salaryMin', 'salaryMax', 'postedWithin'];
+    var groups = ['location', 'type', 'mode', 'exp', 'category'];
+    var EXP = [['entry', 'Entry Level'], ['experienced', 'Experienced']];
+    var state = { page: 1, sets: { location: new Set(), type: new Set(), mode: new Set(), exp: new Set(), category: new Set() } };
+    var meta = null; var catName = {};
+    var timer = null;
 
     function params() {
       var p = new URLSearchParams();
-      fields.forEach(function (f) { var v = form.elements[f].value.trim(); if (v) p.set(f, v); });
+      textFields.forEach(function (f) { var v = form.elements[f].value.trim(); if (v) p.set(f, v); });
+      groups.forEach(function (g) { if (state.sets[g].size) p.set(g, Array.from(state.sets[g]).join(',')); });
       return p;
     }
 
-    function syncChips() {
-      var active = form.elements.category.value;
+    function readUrl() {
+      var q = CT.qs();
+      textFields.forEach(function (f) { if (q.get(f)) form.elements[f].value = q.get(f); });
+      groups.forEach(function (g) { (q.get(g) || '').split(',').filter(Boolean).forEach(function (v) { state.sets[g].add(v); }); });
+      state.page = parseInt(q.get('page'), 10) || 1;
+    }
+
+    function box(group, value, label) {
+      var id = 'f-' + group + '-' + CT.slug(value);
+      return '<label class="cx-check2" for="' + id + '"><input type="checkbox" id="' + id + '" data-group="' + group + '" value="' + CT.esc(value) + '"' + (state.sets[group].has(String(value)) ? ' checked' : '') + '><span>' + CT.esc(label || value) + '</span></label>';
+    }
+
+    function syncUi() {
+      Array.prototype.forEach.call(form.querySelectorAll('input[data-group]'), function (i) { i.checked = state.sets[i.getAttribute('data-group')].has(i.value); });
       Array.prototype.forEach.call(chips.querySelectorAll('.cuatro-chip'), function (c) {
-        c.classList.toggle('active', (c.getAttribute('data-id') || '') === active);
+        var id = c.getAttribute('data-id') || '';
+        c.classList.toggle('active', id ? state.sets.category.has(id) : state.sets.category.size === 0);
       });
+    }
+
+    function activeList() {
+      var out = [];
+      textFields.forEach(function (f) {
+        var v = form.elements[f].value.trim(); if (!v) return;
+        var label = { title: 'Title', keyword: 'Keyword', skills: 'Skills', salaryMin: 'Min salary', salaryMax: 'Max salary', postedWithin: 'Posted within' }[f];
+        var shown = v;
+        if (f === 'salaryMin' || f === 'salaryMax') shown = '\u20B9' + (Number(v) / 100000) + ' LPA';
+        if (f === 'postedWithin') shown = v + (v === '1' ? ' day' : ' days');
+        out.push({ key: f, value: '', text: label + ': ' + shown });
+      });
+      groups.forEach(function (g) {
+        state.sets[g].forEach(function (v) {
+          var text = g === 'category' ? (catName[v] || v) : g === 'exp' ? (EXP.filter(function (e) { return e[0] === v; })[0] || [0, v])[1] : v;
+          out.push({ key: g, value: v, text: text });
+        });
+      });
+      return out;
+    }
+
+    function renderActive() {
+      var items = activeList();
+      var n = document.getElementById('filter-count');
+      n.hidden = items.length === 0; n.textContent = items.length;
+      active.innerHTML = items.length
+        ? '<span class="cx-active__label">Active filters:</span>' + items.map(function (i) {
+          return '<button type="button" class="cx-chip cx-chip--btn" data-key="' + i.key + '" data-value="' + CT.esc(i.value) + '" aria-label="Remove filter ' + CT.esc(i.text) + '">' + CT.esc(i.text) + ' <span aria-hidden="true">&times;</span></button>';
+        }).join('') + '<button type="button" class="cx-clear" id="clear-all">Clear all</button>'
+        : '';
     }
 
     function load() {
@@ -57,14 +107,21 @@
       var shown = p.toString();
       history.replaceState(null, '', location.pathname + (shown || state.page > 1 ? '?' + shown + (state.page > 1 ? (shown ? '&' : '') + 'page=' + state.page : '') : ''));
       p.set('page', state.page); p.set('pageSize', PAGE_SIZE);
-      count.textContent = 'Loading jobs...';
+      count.textContent = 'Loading jobs...'; list.setAttribute('aria-busy', 'true'); list.classList.add('is-loading');
+      renderActive(); syncUi();
       return CT.api('GET', '/api/jobs?' + p.toString()).then(function (res) {
-        count.textContent = res.total === 0 ? 'No jobs match your search.' : res.total + (res.total === 1 ? ' job found' : ' jobs found');
+        count.textContent = res.total === 0 ? 'No jobs match your search.' : 'Showing ' + ((res.page - 1) * res.pageSize + 1) + '-' + Math.min(res.total, res.page * res.pageSize) + ' of ' + res.total + (res.total === 1 ? ' job' : ' jobs');
         list.innerHTML = res.jobs.length ? res.jobs.map(jobCard).join('') :
-          '<div class="col-12"><div class="cuatro-box cuatro-empty"><h3>No matching jobs right now</h3><p>Try removing some filters or choose a different category. New positions are published by the Cuatro recruitment team.</p></div></div>';
+          '<div class="col-12"><div class="cuatro-box cuatro-empty"><h3>No matching jobs right now</h3><p>Try removing some filters or choose a different category. New positions are published by the Cuatro recruitment team.</p>' + (activeList().length ? '<button type="button" class="ostech-btn ostech-btn--secondary" id="empty-clear">Clear all filters</button>' : '') + '</div></div>';
+        CT.saved.paint(list);
         renderPager(res);
-        syncChips();
-      }).catch(function (e) { count.textContent = e.message; });
+      }).catch(function (e) { count.textContent = e.message; }).then(function () { list.removeAttribute('aria-busy'); list.classList.remove('is-loading'); });
+    }
+    function reload() { state.page = 1; clearTimeout(timer); timer = setTimeout(load, 150); }
+
+    function clearAll() {
+      form.reset(); // also fires "reset"; filters are cleared below
+      groups.forEach(function (g) { state.sets[g].clear(); });
     }
 
     function renderPager(res) {
@@ -83,27 +140,48 @@
       load().then(function () { list.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     });
     form.addEventListener('submit', function (e) { e.preventDefault(); state.page = 1; load(); });
-    form.addEventListener('reset', function () { setTimeout(function () { state.page = 1; load(); }, 0); });
-    ['category', 'type', 'experience', 'mode', 'salaryMin'].forEach(function (f) {
-      form.elements[f].addEventListener('change', function () { state.page = 1; load(); });
+    form.addEventListener('reset', function () { groups.forEach(function (g) { state.sets[g].clear(); }); setTimeout(function () { state.page = 1; load(); }, 0); });
+    ['salaryMin', 'salaryMax', 'postedWithin'].forEach(function (f) { form.elements[f].addEventListener('change', reload); });
+    form.addEventListener('change', function (e) {
+      var i = e.target.closest('input[data-group]'); if (!i) return;
+      var s = state.sets[i.getAttribute('data-group')];
+      if (i.checked) s.add(i.value); else s.delete(i.value);
+      reload();
     });
     chips.addEventListener('click', function (e) {
-      var c = e.target.closest('.cuatro-chip');
-      if (!c) return;
-      form.elements.category.value = c.getAttribute('data-id') || '';
-      state.page = 1; load();
+      var c = e.target.closest('.cuatro-chip'); if (!c) return;
+      var id = c.getAttribute('data-id') || '';
+      if (!id) state.sets.category.clear(); else if (state.sets.category.has(id)) state.sets.category.delete(id); else state.sets.category.add(id);
+      reload();
+    });
+    active.addEventListener('click', function (e) {
+      if (e.target.closest('#clear-all')) { clearAll(); return; }
+      var b = e.target.closest('.cx-chip--btn'); if (!b) return;
+      var key = b.getAttribute('data-key'); var val = b.getAttribute('data-value');
+      if (state.sets[key]) state.sets[key].delete(val); else form.elements[key].value = '';
+      reload();
+    });
+    list.addEventListener('click', function (e) { if (e.target.closest('#empty-clear')) clearAll(); });
+    toggle.addEventListener('click', function () { var open = panel.hidden; panel.hidden = !open; toggle.setAttribute('aria-expanded', String(open)); });
+    document.addEventListener('cx:saved-changed', function () { CT.saved.paint(list); });
+    var locSearch = document.getElementById('loc-search');
+    locSearch.addEventListener('input', function () {
+      var t = locSearch.value.trim().toLowerCase();
+      Array.prototype.forEach.call(document.querySelectorAll('#loc-list .cx-check2'), function (l) { l.hidden = !!t && l.textContent.toLowerCase().indexOf(t) === -1; });
     });
 
-    Promise.all([CT.api('GET', '/api/meta'), CT.api('GET', '/api/categories/counts')]).then(function (r) {
-      var meta = r[0]; var counts = r[1].categories;
-      CT.fillSelect(form.elements.category, meta.categories);
-      CT.fillSelect(form.elements.type, meta.employmentTypes);
-      CT.fillSelect(form.elements.experience, meta.experienceLevels);
-      CT.fillSelect(form.elements.mode, meta.workModes);
+    Promise.all([CT.api('GET', '/api/meta'), CT.api('GET', '/api/categories/counts'), CT.api('GET', '/api/meta/profile-options'), CT.saved.init()]).then(function (r) {
+      meta = r[0]; var counts = r[1].categories; var po = r[2];
+      meta.categories.forEach(function (c) { catName[String(c.id)] = c.name; });
+      readUrl();
+      document.getElementById('type-list').innerHTML = meta.employmentTypes.map(function (t) { return box('type', t); }).join('');
+      document.getElementById('mode-list').innerHTML = meta.workModes.map(function (t) { return box('mode', t); }).join('');
+      document.getElementById('exp-list').innerHTML = EXP.map(function (x) { return box('exp', x[0], x[1]); }).join('');
+      document.getElementById('loc-list').innerHTML = po.topCities.concat(po.otherCities).map(function (c) { return box('location', c); }).join('');
       chips.innerHTML = '<button type="button" class="cuatro-chip active" data-id="">All categories</button>' + counts.map(function (c) {
         return '<button type="button" class="cuatro-chip" data-id="' + c.id + '">' + CT.esc(c.name) + ' <small>(' + c.jobs + ')</small></button>';
       }).join('');
-      readUrl();
+      if (window.innerWidth < 992) { panel.hidden = true; toggle.setAttribute('aria-expanded', 'false'); }
       return load();
     }).catch(function (e) { count.textContent = e.message; });
   });
@@ -146,8 +224,9 @@
         '<dt>Salary</dt><dd>' + CT.esc(j.salary || 'Not disclosed') + '</dd>' +
         '<dt>Posted</dt><dd>' + CT.fmtDate(j.posted_at) + '</dd>' +
         '<dt>Deadline</dt><dd>' + (j.deadline ? CT.fmtDate(j.deadline) : 'Open until filled') + '</dd>' +
-        '</dl><div class="cuatro-mt">' + apply + '</div>' +
+        '</dl><div class="cuatro-mt cx-detail-actions">' + apply + CT.saveBtn(j.id) + '</div>' +
         '<p class="cuatro-muted cuatro-mt"><a href="careers.html">&larr; Back to all jobs</a></p></div></div></div></div>';
+      CT.saved.init().then(function () { CT.saved.paint(box); });
     }).catch(function (e) {
       box.innerHTML = '<div class="cuatro-notice cuatro-notice--err">' + CT.esc(e.message) + ' <a href="careers.html">Back to Careers at Cuatro</a></div>';
     });

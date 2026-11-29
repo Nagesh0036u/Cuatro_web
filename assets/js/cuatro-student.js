@@ -212,7 +212,7 @@
       ${m.missing_skills.length ? `<p class="cuatro-muted" style="margin:0"><strong>Skills to improve</strong></p>${CT.skillTags(m.missing_skills, 'cuatro-tag--miss')}` : ''}
       ${why ? `<p class="cuatro-muted" style="margin:0"><strong>Why recommended</strong></p><ul class="cuatro-muted" style="margin:4px 0 12px 18px">${why}</ul>` : ''}
       <div class="cuatro-inline">
-        <a class="ostech-btn ostech-btn--secondary cuatro-btn-sm" href="${P}/job-match?id=${j.id}">Inspect match</a>
+        <a class="ostech-btn ostech-btn--secondary cuatro-btn-sm" href="${P}/job-match?id=${j.id}">Inspect match</a>${CT.saveBtn(j.id)}
         ${r.applied ? '<span class="cuatro-badge cuatro-badge--selected">Applied</span>' : (withApply ? `<a class="ostech-btn cuatro-btn-sm" href="${P}/apply?job=${j.id}">Apply Now</a>` : '')}
       </div></article>`;
   }
@@ -364,7 +364,9 @@
   // ------------------------------------------------------------------ find jobs
   CT.on('student-find-jobs', () => view(async (app) => {
     const meta = await CT.api('GET', '/api/meta');
-    let tab = CT.qs().get('tab') === 'all' ? 'all' : 'recommended';
+    await CT.saved.init();
+    const t0 = CT.qs().get('tab');
+    let tab = t0 === 'all' || t0 === 'saved' ? t0 : 'recommended';
     const draw = async () => {
       let body = '';
       if (tab === 'recommended') {
@@ -372,10 +374,16 @@
         body = rec.sufficient
           ? (rec.results.length ? `<p class="cuatro-muted">Ranked by match percentage, calculated from your profile and resume.</p><div class="cuatro-reco">${rec.results.map((r) => recoItem(r)).join('')}</div>` : '<div class="cuatro-box cuatro-empty">No open jobs are available to match right now.</div>')
           : insufficient(rec.message);
+      } else if (tab === 'saved') {
+        const sv = await CT.api('GET', '/api/student/saved-jobs');
+        body = sv.jobs.length ? `<p class="cuatro-muted">Jobs you saved. They stay here until you remove them.</p><div class="cuatro-box"><div class="cuatro-table-wrap"><table class="cuatro-table"><thead><tr><th>Job</th><th>Company</th><th>Location</th><th>Type</th><th></th></tr></thead><tbody>${sv.jobs.map((j) => `<tr><td><a href="${P}/job-match?id=${j.id}">${e(j.title)}</a><br><small class="cuatro-muted">${e(j.category)}${j.deadline ? ' &middot; Apply by ' + CT.fmtDate(j.deadline) : ''}</small></td><td>${e(j.company)}</td><td>${e(j.location)}</td><td>${e(j.employment_type)} &middot; ${e(j.work_mode)}</td><td class="cuatro-inline">${CT.saveBtn(j.id)}${j.applied ? '<span class="cuatro-badge cuatro-badge--selected">Applied</span>' : (j.accepting ? `<a class="ostech-btn cuatro-btn-sm" href="${P}/apply?job=${j.id}">Apply</a>` : '<span class="cuatro-badge cuatro-badge--closed">Closed</span>')}</td></tr>`).join('')}</tbody></table></div></div>`
+          : '<div class="cuatro-box cuatro-empty"><h3>No saved jobs yet</h3><p>Use the Save button on any job to keep it here for later.</p><a class="ostech-btn" href="/careers.html">Browse jobs</a></div>';
       } else {
         body = `<form class="cuatro-toolbar" id="all-filter"><input type="search" name="keyword" placeholder="Search title or keyword" aria-label="Keyword"><select name="category" aria-label="Category"><option value="">All categories</option>${meta.categories.map((c) => `<option value="${c.id}">${e(c.name)}</option>`).join('')}</select><button class="ostech-btn cuatro-btn-sm" type="submit">Search</button></form><div id="all-list"></div>`;
       }
-      app.innerHTML = `${title('Find Jobs')}<div class="cuatro-tabs" role="tablist"><button type="button" data-tab="recommended" class="${tab === 'recommended' ? 'active' : ''}" role="tab">Recommended for me</button><button type="button" data-tab="all" class="${tab === 'all' ? 'active' : ''}" role="tab">All open jobs</button></div>${body}`;
+      app.innerHTML = `${title('Find Jobs')}<div class="cuatro-tabs" role="tablist"><button type="button" data-tab="recommended" class="${tab === 'recommended' ? 'active' : ''}" role="tab">Recommended for me</button><button type="button" data-tab="all" class="${tab === 'all' ? 'active' : ''}" role="tab">All open jobs</button><button type="button" data-tab="saved" class="${tab === 'saved' ? 'active' : ''}" role="tab">Saved jobs</button></div>${body}`;
+      CT.saved.paint(app);
+      if (tab === 'saved') document.addEventListener('cx:saved-changed', () => setTimeout(draw, 250), { once: true });
       app.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => { tab = b.getAttribute('data-tab'); history.replaceState(null, '', `${P}/find-jobs?tab=${tab}`); draw(); }));
       if (tab === 'all') {
         const form = document.getElementById('all-filter');
@@ -384,7 +392,8 @@
           if (form.keyword.value.trim()) q.set('keyword', form.keyword.value.trim());
           if (form.category.value) q.set('category', form.category.value);
           const res = await CT.api('GET', '/api/jobs?' + q.toString());
-          document.getElementById('all-list').innerHTML = res.jobs.length ? `<div class="cuatro-box"><div class="cuatro-table-wrap"><table class="cuatro-table"><thead><tr><th>Job</th><th>Category</th><th>Location</th><th>Type</th><th></th></tr></thead><tbody>${res.jobs.map((j) => `<tr><td><a href="${P}/job-match?id=${j.id}">${e(j.title)}</a>${j.is_demo ? ' <span class="cuatro-badge cuatro-badge--demo">Demo</span>' : ''}</td><td>${e(j.category)}</td><td>${e(j.location)}</td><td>${e(j.employment_type)}</td><td><a class="ostech-btn cuatro-btn-sm" href="${P}/apply?job=${j.id}">Apply</a></td></tr>`).join('')}</tbody></table></div></div>` : '<div class="cuatro-box cuatro-empty">No jobs found.</div>';
+          document.getElementById('all-list').innerHTML = res.jobs.length ? `<div class="cuatro-box"><div class="cuatro-table-wrap"><table class="cuatro-table"><thead><tr><th>Job</th><th>Category</th><th>Location</th><th>Type</th><th></th></tr></thead><tbody>${res.jobs.map((j) => `<tr><td><a href="${P}/job-match?id=${j.id}">${e(j.title)}</a>${j.is_demo ? ' <span class="cuatro-badge cuatro-badge--demo">Demo</span>' : ''}</td><td>${e(j.category)}</td><td>${e(j.location)}</td><td>${e(j.employment_type)}</td><td class="cuatro-inline">${CT.saveBtn(j.id)}<a class="ostech-btn cuatro-btn-sm" href="${P}/apply?job=${j.id}">Apply</a></td></tr>`).join('')}</tbody></table></div></div>` : '<div class="cuatro-box cuatro-empty">No jobs found.</div>';
+          CT.saved.paint(document.getElementById('all-list'));
         };
         form.addEventListener('submit', (ev) => { ev.preventDefault(); load(); });
         await load();
