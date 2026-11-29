@@ -1374,7 +1374,7 @@ ${items.map(([slug, text, icon]) => `                                <li><a href
                         </aside>`;
 }
 
-function portalPage({ area, file, title, current, dataPage, crumb }) {
+function portalPage({ area, file, title, current, dataPage, crumb, scripts: moreScripts = [], extraCss = [] }) {
   const isAdmin = area === 'admin';
   const prefix = isAdmin ? '/admin-portal' : '/student-portal';
   const label = isAdmin ? 'Administrator' : 'Student Portal';
@@ -1394,7 +1394,7 @@ function portalPage({ area, file, title, current, dataPage, crumb }) {
 `;
   page({
     file: `${isAdmin ? 'admin-portal' : 'student-portal'}/${file}.html`, title: `${title}`, desc: `${label} - ${company.name}`, body, p: '/',
-    scripts: isAdmin ? ['cuatro-admin.js'] : ['cuatro-student.js', 'cuatro-profile.js'], dataPage: `${area}-${dataPage}`, noindex: true, cursor: !isAdmin
+    scripts: [...(isAdmin ? ['cuatro-admin.js'] : ['cuatro-student.js', 'cuatro-profile.js']), ...moreScripts], dataPage: `${area}-${dataPage}`, noindex: true, cursor: !isAdmin, extraCss
   });
 }
 
