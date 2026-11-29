@@ -1,0 +1,294 @@
+'use strict';
+/**
+ * Browser check of the Employer module: registration -> pending -> admin approval -> payment -> account invitation ->
+ * password -> login -> dashboard -> second device refused -> force logout -> logout; plus rejection, suspension,
+ * forgot password and the mobile layout.
+ * Usage: node tests/e2e/employers-check.js <baseUrl> <serverLogFile>   (server started with MAIL_TRANSPORT=log, see README of the task)
+ */
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright-core');
+const BASE = process.argv[2] || 'http://localhost:3123';
+const LOG = process.argv[3];
+const OUT = path.join(__dirname, 'screens'); fs.mkdirSync(OUT, { recursive: true });
+const ADMIN = { email: 'qa-admin@example.com', password: 'QaAdminPass2026' };
+const PASSWORD = 'QaEmployer2026';
+const problems = [];
+const check = (c, m) => { console.log((c ? '  ok  ' : '  FAIL ') + m); if (!c) problems.push(m); };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const shot = (page, name, full = true) => page.screenshot({ path: path.join(OUT, `employers-${name}.png`), fullPage: full });
+const logText = () => { const b = fs.readFileSync(LOG); return b.includes(0) ? b.toString('utf16le') : b.toString('utf8'); };
+/** Finds the newest emailed link for an address whose subject contains `subject` (links are only printed in log mode). */
+async function linkFor(email, subject) {
+  for (let i = 0; i < 30; i++) {
+    const re = new RegExp(`To: ${email.replace(/[.+]/g, '\\$&')}\\r?\\nSubject: [^\\r\\n]*${subject}[^\\r\\n]*\\r?\\n[\\s\\S]*?(http://localhost:\\d+/employer-portal/[a-z-]+\\?token=[\\w-]+)`, 'g');
+    const m = [...logText().matchAll(re)];
+    if (m.length) return m[m.length - 1][1].replace(/^http:\/\/localhost:\d+/, BASE);
+    await sleep(300);
+  }
+  throw new Error(`no "${subject}" mail for ${email}`);
+}
+const mailSeen = (email, subject) => new RegExp(`To: ${email.replace(/[.+]/g, '\\$&')}\\r?\\nSubject: [^\\r\\n]*${subject}`).test(logText());
+const bodyText = (page) => page.evaluate(() => document.body.innerText);
+const waitText = (page, re, timeout = 10000) => page.waitForFunction((src) => new RegExp(src, 'i').test(document.body.innerText), re.source, { timeout });
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+let n = Date.now() % 100000;
+async function fillRegistration(page, over = {}) {
+  n += 1;
+  const d = { company_name: `QA Company ${n} Ltd`, website: `https://qa-company-${n}.com`, industry: 'Software Product', company_size: '51-200', city: 'Pune', recruiter_name: 'Asha Verma', work_email: `asha@qa-company-${n}.com`, designation: 'HR Manager', phone: '9876543210', ...over };
+  await page.goto(BASE + '/employer-portal/register', { waitUntil: 'networkidle' });
+  await page.fill('#f-company_name', d.company_name); await page.fill('#f-website', d.website);
+  await page.selectOption('#f-industry', d.industry); await page.selectOption('#f-company_size', d.company_size); await page.selectOption('#f-city', d.city);
+  await page.fill('#f-recruiter_name', d.recruiter_name); await page.fill('#f-work_email', d.work_email);
+  await page.selectOption('#f-designation', d.designation);
+  if (d.designation === 'Other') await page.fill('#f-designation_other', d.designation_other || 'Talent Partner');
+  await page.fill('#f-phone', d.phone);
+  return d;
+}
+(async () => {
+  const exe = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].find((p) => fs.existsSync(p));
+  const browser = await chromium.launch({ executablePath: exe });
+  const errors = [];
+  const watch = (page) => { page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error' && !/favicon|fonts\.g|status of (401|403|404|409|422|429)/.test(m.text())) errors.push(m.text()); }); return page; };
+  const visitor = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+  const adminCtx = await browser.newContext({ viewport: { width: 1360, height: 1000 } });
+  const dev1 = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+  const dev2 = await browser.newContext({ viewport: { width: 1360, height: 900 } });
+  const v = watch(await visitor.newPage()); const adm = watch(await adminCtx.newPage()); const e1 = watch(await dev1.newPage()); const e2 = watch(await dev2.newPage());
+
+  console.log('Registration form');
+  let d = await fillRegistration(v, { work_email: 'boss@gmail.com' });
+  await v.screenshot({ path: path.join(OUT, 'employers-register-top.png') });
+  await v.click('input[name=consent]');
+  await v.click('#em-register-form button[type=submit]');
+  await v.waitForFunction(() => document.querySelector('[data-error-for="work_email"]').textContent.length > 0);
+  check(/official company email/i.test(await v.textContent('[data-error-for="work_email"]')), 'a free email provider is refused with a clear message');
+  await v.fill('#f-work_email', `asha@different-domain-${n}.com`);
+  check(await v.isVisible('#domain-warn'), 'a gentle warning appears when the email domain differs from the website domain');
+  await v.selectOption('#f-designation', 'Other');
+  check(await v.isVisible('#f-designation_other'), 'choosing Other reveals the free-text designation');
+  await v.click('#em-register-form button[type=submit]');
+  await v.waitForFunction(() => document.querySelector('[data-error-for="designation_other"]').textContent.length > 0);
+  check(true, 'Other without text is refused');
+  await v.fill('#f-designation_other', 'Talent Partner'); await v.fill('#f-phone', '12345');
+  await v.click('#em-register-form button[type=submit]');
+  await v.waitForFunction(() => document.querySelector('[data-error-for="phone"]').textContent.length > 0);
+  await shot(v, 'register-errors');
+  await v.fill('#f-phone', '9876543210');
+  await v.click('#em-register-form button[type=submit]');
+  await v.waitForSelector('#em-done:not([hidden])');
+  const ref1 = (await v.textContent('#em-ref')).trim();
+  check(/^EMP-\d{5}$/.test(ref1), `pending confirmation shows the reference ${ref1}`);
+  check(/pending review/i.test(await bodyText(v)), 'confirmation says the registration is pending review');
+  await shot(v, 'register-done');
+  const id1 = Number(ref1.replace('EMP-', ''));
+  check(mailSeen(d.work_email.replace(/.*/, `asha@different-domain-${n}.com`), 'received your Cuatro employer registration'), 'confirmation email was sent to the employer');
+  check(mailSeen('hr@cuatrotechsolutions.com', 'New employer registration'), 'the HR inbox was notified');
+
+  console.log('Pending registration has no access');
+  const email1 = `asha@different-domain-${n}.com`;
+  await e1.goto(BASE + '/employer-portal/login', { waitUntil: 'networkidle' });
+  await shot(e1, 'login');
+  await e1.fill('#l-email', email1); await e1.fill('#l-password', PASSWORD);
+  await e1.click('#em-login-form button[type=submit]');
+  await waitText(e1, /Incorrect email or password/);
+  check(true, 'a pending registration cannot sign in (generic message)');
+  await e1.goto(BASE + '/employer-portal/dashboard', { waitUntil: 'networkidle' });
+  check(/employer-portal\/login/.test(e1.url()), 'the dashboard redirects to login without a session');
+
+  console.log('Admin: queue, approval, payment, account');
+  await adm.goto(BASE + '/admin-portal/login', { waitUntil: 'networkidle' });
+  await adm.fill('#f-email', ADMIN.email); await adm.fill('#f-password', ADMIN.password);
+  await Promise.all([adm.waitForURL(/admin-portal\/dashboard/), adm.click('#login-form button[type=submit]')]);
+  await adm.goto(BASE + '/admin-portal/employers', { waitUntil: 'networkidle' });
+  await adm.waitForSelector('.cuatro-table');
+  check(/Employers/.test(await adm.textContent('.cuatro-sidebar a.active')), 'the Employers sidebar entry is highlighted');
+  check(Number(await adm.textContent('[data-tab=pending] b')) >= 1, 'the Pending tab shows a count');
+  await adm.fill('#em-filters input[name=q]', ref1); await sleep(900);
+  check((await adm.$$eval('.cuatro-table tbody tr', (r) => r.length)) === 1, 'search by reference finds exactly the registration');
+  check(/Domain differs/.test(await bodyText(adm)), 'the domain-mismatch flag is visible to the admin');
+  await shot(adm, 'admin-list-pending');
+  await adm.click(`.cuatro-table a[href*="employer-detail?id=${id1}"]`);
+  await adm.waitForSelector('[data-act=approve]');
+  await shot(adm, 'admin-detail-pending');
+  await adm.click('[data-act=approve]');
+  await adm.waitForSelector('[data-act=create-account]');
+  check(/Approved/.test(await adm.textContent('.cuatro-box__head .cuatro-badge')), 'approved: the status badge changes');
+  check(mailSeen(email1, 'registration was approved'), 'the employer was emailed about the approval');
+  await adm.selectOption('#pay-status', 'Failed'); await adm.fill('#pay-ref', 'UTR-FAIL');
+  await adm.click('#pay-form button[type=submit]');
+  await waitText(adm, /Pending\s*→\s*Failed|Pending .* Failed/);
+  await adm.selectOption('#pay-status', 'Paid'); await adm.fill('#pay-amount', '25000'); await adm.fill('#pay-ref', 'UTR-12345'); await adm.fill('#pay-note', 'Bank transfer received');
+  await adm.click('#pay-form button[type=submit]');
+  await waitText(adm, /Failed\s*→\s*Paid|Failed .* Paid/);
+  check(/UTR-12345/.test(await bodyText(adm)), 'manual payment status and history are recorded');
+  await adm.click('[data-act=create-account]');
+  await adm.waitForSelector('text=Pending Activation, text=Active', { timeout: 10000 }).catch(() => {});
+  await waitText(adm, /Invitation not accepted|Not set yet|invitation pending/i);
+  check(/Chosen by the employer|Not set yet/.test(await bodyText(adm)), 'account created, password not set (admin never sees a password)');
+  check(!/password:/i.test(await bodyText(adm)), 'no password is shown anywhere');
+  await shot(adm, 'admin-detail-account');
+
+  console.log('Employer: invitation, set password, login, dashboard');
+  const invite = await linkFor(email1, 'Set your password');
+  await e1.goto(invite, { waitUntil: 'networkidle' });
+  await e1.waitForSelector('#em-token-ok:not([hidden])');
+  check(/QA Company|Company/.test(await e1.textContent('#em-who')), 'the invitation page greets the company');
+  await shot(e1, 'set-password');
+  await e1.fill('#f-password', 'short'); await e1.fill('#f-confirm_password', 'short');
+  await e1.click('#em-setpw-form button[type=submit]');
+  await e1.waitForFunction(() => document.querySelector('[data-error-for="password"]').textContent.length > 0);
+  check(true, 'a weak password is refused');
+  await e1.fill('#f-password', PASSWORD); await e1.fill('#f-confirm_password', PASSWORD);
+  await e1.click('#em-setpw-form button[type=submit]');
+  await waitText(e1, /password has been saved/i);
+  await e1.goto(invite, { waitUntil: 'networkidle' });
+  await e1.waitForSelector('#em-token-bad:not([hidden])');
+  check(/already been used/i.test(await e1.textContent('#em-token-bad')), 'the invitation link cannot be used a second time');
+  await e1.goto(BASE + '/employer-portal/login', { waitUntil: 'networkidle' });
+  await e1.fill('#l-email', email1); await e1.fill('#l-password', PASSWORD);
+  await Promise.all([e1.waitForURL(/employer-portal\/dashboard/), e1.click('#em-login-form button[type=submit]')]);
+  await e1.waitForSelector('#widget-company');
+  check(/Welcome, Asha Verma/.test(await bodyText(e1)), 'the dashboard welcomes the recruiter');
+  check(/More tools will appear here/.test(await bodyText(e1)), 'the placeholder for future tools is shown');
+  check((await e1.$$eval('.cx-em-widget', (w) => w.length)) >= 4, 'widgets are rendered from the registry');
+  check(await e1.evaluate(() => Array.isArray(window.CTEmployerDashboard.widgets)), 'the widget registry is exposed');
+  check(!(await e1.evaluate(() => JSON.stringify(Object.assign({}, localStorage)) + document.cookie)).includes('cx_emp'), 'the session cookie is not readable by scripts (HttpOnly)');
+  await shot(e1, 'dashboard');
+
+  console.log('Second device refused, force logout');
+  await e2.goto(BASE + '/employer-portal/login', { waitUntil: 'networkidle' });
+  await e2.fill('#l-email', email1); await e2.fill('#l-password', PASSWORD);
+  await e2.click('#em-login-form button[type=submit]');
+  await e2.waitForSelector('#em-elsewhere:not([hidden])');
+  check(/another device/i.test(await e2.textContent('#em-elsewhere')), 'the second login is refused with an "active on another device" message');
+  check(/Last activity/i.test(await e2.textContent('#em-elsewhere')), 'the message says when the other session was last active');
+  await shot(e2, 'login-active-elsewhere');
+  await e1.reload({ waitUntil: 'networkidle' });
+  check(/employer-portal\/dashboard/.test(e1.url()), 'the first device keeps its session');
+  await adm.goto(BASE + `/admin-portal/employer-detail?id=${id1}`, { waitUntil: 'networkidle' });
+  await adm.waitForSelector('[data-act=force-logout]');
+  check(/Edge|Chrome/.test(await bodyText(adm)) && /Signed in/.test(await bodyText(adm)), 'the admin sees the active session (device summary and last seen)');
+  await shot(adm, 'admin-session');
+  await adm.click('[data-act=force-logout]');
+  await adm.waitForSelector('[data-act=force-logout]', { state: 'detached' });
+  await e1.reload({ waitUntil: 'networkidle' });
+  check(/employer-portal\/login/.test(e1.url()), 'after force-logout the first device is sent back to login by the server');
+  check(await e1.isVisible('#em-ended'), 'the login page explains that the session ended');
+  await e2.click('#em-login-form button[type=submit]');
+  await e2.waitForURL(/employer-portal\/dashboard/);
+  check(true, 'the second device can sign in after the force-logout');
+  await e2.click('#em-logout');
+  await e2.waitForURL(/employer-portal\/login/);
+  await e2.goto(BASE + '/employer-portal/dashboard', { waitUntil: 'networkidle' });
+  check(/employer-portal\/login/.test(e2.url()), 'after logout the dashboard is closed again');
+  await e1.fill('#l-email', email1); await e1.fill('#l-password', PASSWORD);
+  await Promise.all([e1.waitForURL(/employer-portal\/dashboard/), e1.click('#em-login-form button[type=submit]')]);
+  check(true, 'sign-in works again after logout');
+
+  console.log('Change password');
+  await e1.fill('#pw-cur', 'Wrong12345'); await e1.fill('#pw-new', 'ChangedPass2027'); await e1.fill('#pw-conf', 'ChangedPass2027');
+  await e1.click('#em-pw-form button[type=submit]');
+  await e1.waitForFunction(() => document.querySelector('[data-error-for="current_password"]').textContent.length > 0);
+  check(true, 'a wrong current password is refused');
+  await e1.fill('#pw-cur', PASSWORD);
+  await Promise.all([e1.waitForURL(/employer-portal\/login/), e1.click('#em-pw-form button[type=submit]')]);
+  check(true, 'changing the password signs the employer out');
+  await e1.fill('#l-email', email1); await e1.fill('#l-password', 'ChangedPass2027');
+  await Promise.all([e1.waitForURL(/employer-portal\/dashboard/), e1.click('#em-login-form button[type=submit]')]);
+  check(true, 'the new password works');
+  await e1.click('#em-logout'); await e1.waitForURL(/employer-portal\/login/);
+
+  console.log('Forgot password');
+  await e1.goto(BASE + '/employer-portal/forgot-password', { waitUntil: 'networkidle' });
+  await e1.fill('#f-email', 'nobody@nowhere-company.com'); await e1.click('#em-forgot-form button[type=submit]');
+  await e1.waitForSelector('.cf-status.ok'); const unknownMsg = await e1.textContent('.cf-status');
+  await e1.fill('#f-email', email1); await e1.click('#em-forgot-form button[type=submit]');
+  await sleep(800); const knownMsg = await e1.textContent('.cf-status');
+  check(unknownMsg === knownMsg, 'the forgot-password answer is identical for known and unknown emails');
+  const reset = await linkFor(email1, 'Reset your');
+  await e1.goto(reset, { waitUntil: 'networkidle' });
+  await e1.waitForSelector('#em-token-ok:not([hidden])');
+  await e1.fill('#f-password', PASSWORD); await e1.fill('#f-confirm_password', PASSWORD);
+  await e1.click('#em-setpw-form button[type=submit]');
+  await waitText(e1, /password has been saved/i);
+  check(true, 'the reset link sets a new password');
+
+  console.log('Suspension');
+  await adm.goto(BASE + `/admin-portal/employer-detail?id=${id1}`, { waitUntil: 'networkidle' });
+  await adm.click('[data-open=suspend-panel]'); await adm.fill('#sp-reason', 'QA suspension test');
+  await adm.click('#suspend-panel button[type=submit]');
+  await waitText(adm, /Account suspended/);
+  await e1.goto(BASE + '/employer-portal/login', { waitUntil: 'networkidle' });
+  await e1.fill('#l-email', email1); await e1.fill('#l-password', PASSWORD); await e1.click('#em-login-form button[type=submit]');
+  await waitText(e1, /not active/i);
+  check(true, 'a suspended employer cannot sign in');
+  await adm.click('[data-open=activate-panel]'); await adm.click('#activate-panel button[type=submit]');
+  await waitText(adm, /Account activated/);
+  await e1.click('#em-login-form button[type=submit]');
+  await e1.waitForURL(/employer-portal\/dashboard/);
+  check(true, 'the account works again after the admin activates it');
+  await adm.goto(BASE + '/admin-portal/employers?tab=accounts', { waitUntil: 'networkidle' });
+  await adm.waitForSelector('.cuatro-table'); await shot(adm, 'admin-accounts');
+  check(/Yes/.test(await adm.textContent('.cuatro-table tbody')), 'the Accounts tab shows who is signed in');
+
+  console.log('Rejection and activation override');
+  d = await fillRegistration(v, {});
+  await v.click('input[name=consent]'); await v.click('#em-register-form button[type=submit]');
+  await v.waitForSelector('#em-done:not([hidden])');
+  const id2 = Number((await v.textContent('#em-ref')).replace('EMP-', ''));
+  await adm.goto(BASE + `/admin-portal/employer-detail?id=${id2}`, { waitUntil: 'networkidle' });
+  await adm.click('[data-open=reject-panel]'); await adm.fill('#rj-reason', 'We could not verify this company.');
+  await adm.click('#reject-panel button[type=submit]');
+  await adm.waitForSelector('[data-act=reopen]');
+  check(mailSeen(d.work_email, 'Update on your Cuatro') && /could not verify this company/.test(logText()), 'the rejection reason was emailed');
+  await shot(adm, 'admin-detail-rejected');
+  await adm.goto(BASE + '/admin-portal/employers?tab=rejected', { waitUntil: 'networkidle' });
+  await adm.waitForSelector('.cuatro-table');
+  check(await adm.isVisible(`.cuatro-table a[href*="id=${id2}"]`), 'the Rejected tab lists it');
+  await adm.goto(BASE + `/admin-portal/employer-detail?id=${id2}`, { waitUntil: 'networkidle' });
+  await adm.click('[data-act=reopen]'); await adm.waitForSelector('[data-act=approve]');
+  await adm.click('[data-act=approve]'); await adm.waitForSelector('[data-act=create-account]');
+  await adm.click('[data-act=create-account]'); await adm.waitForSelector('[data-open=activate-panel]');
+  await adm.click('[data-open=activate-panel]');
+  check(/Payment is\s+Pending/i.test(await bodyText(adm)), 'an unpaid account shows the payment warning before activation');
+  await adm.click('#activate-panel button[type=submit]');
+  await adm.waitForFunction(() => document.querySelector('#activate-panel [data-error-for="note"]').textContent.length > 0 || /Payment is not marked Paid/.test(document.querySelector('#activate-panel .cf-status').textContent));
+  check(true, 'activation without Paid and without an override is refused');
+  await adm.check('#activate-panel input[name=override]'); await adm.fill('#ov-note', 'Approved by finance on call');
+  await adm.click('#activate-panel button[type=submit]');
+  await waitText(adm, /Payment override/);
+  check(true, 'activation with an explicit override and note works and is flagged');
+  await shot(adm, 'admin-override');
+
+  await e1.click('#em-logout'); await e1.waitForURL(/employer-portal\/login/); // the single-session rule would refuse the phone otherwise
+  console.log('Mobile layout (390px)');
+  const mob = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 2 });
+  const m = watch(await mob.newPage());
+  for (const [name, url] of [['register', '/employer-portal/register'], ['login', '/employer-portal/login'], ['forgot', '/employer-portal/forgot-password']]) {
+    await m.goto(BASE + url, { waitUntil: 'networkidle' });
+    check((await overflow(m)) <= 1, `mobile ${name}: no horizontal overflow (${await overflow(m)}px)`);
+    await shot(m, `mobile-${name}`);
+  }
+  await m.goto(BASE + '/employer-portal/login', { waitUntil: 'networkidle' });
+  await m.fill('#l-email', email1); await m.fill('#l-password', PASSWORD);
+  await Promise.all([m.waitForURL(/employer-portal\/dashboard/), m.click('#em-login-form button[type=submit]')]);
+  await m.waitForSelector('#widget-company');
+  check((await overflow(m)) <= 1, `mobile dashboard: no horizontal overflow (${await overflow(m)}px)`);
+  await shot(m, 'mobile-dashboard');
+  const madm = watch(await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true })).newPage());
+  await madm.goto(BASE + '/admin-portal/login', { waitUntil: 'networkidle' });
+  await madm.fill('#f-email', ADMIN.email); await madm.fill('#f-password', ADMIN.password);
+  await Promise.all([madm.waitForURL(/admin-portal\/dashboard/), madm.click('#login-form button[type=submit]')]);
+  await madm.goto(BASE + '/admin-portal/employers?tab=approved', { waitUntil: 'networkidle' }); await madm.waitForSelector('.cuatro-table');
+  check((await madm.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, 'mobile admin list: no page-level horizontal overflow');
+  await shot(madm, 'mobile-admin-list');
+  await madm.goto(BASE + `/admin-portal/employer-detail?id=${id1}`, { waitUntil: 'networkidle' }); await madm.waitForSelector('#pay-form');
+  check((await madm.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)) <= 1, 'mobile admin detail: no page-level horizontal overflow');
+  await shot(madm, 'mobile-admin-detail');
+
+  check(errors.length === 0, 'no unexpected browser errors' + (errors.length ? ': ' + errors.slice(0, 4).join(' | ') : ''));
+  await browser.close();
+  console.log(problems.length ? `\n${problems.length} problem(s):\n- ${problems.join('\n- ')}` : '\nAll employer browser checks passed.');
+  process.exit(problems.length ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });

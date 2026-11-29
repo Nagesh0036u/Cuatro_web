@@ -222,3 +222,42 @@ All boxes, cards, images, buttons and form fields have rounded corners. The radi
   company by company name; choose an existing name in the job editor. Run `npm run seed-demo` once to add 17 fictional, clearly labelled
   demonstration companies; delete them in the Admin Portal when real companies are added.
 * Company logos are stored in `storage/logos` (outside the public folder) and served only through `/api/companies/<slug>/logo`.
+
+## Career tools, interview practice, employers and reports
+
+All of these are rule based. No AI service, API key or paid third party is needed (e-mail delivery and Google sign-in need their own free accounts).
+
+* **Career Tools** (`/career-tools.html`): Resume Score Checker (`/resume-score.html`), Resume Maker (Job Seeker portal, now with section reordering), Interview Q&A (`/interview-qa.html`), Mock Interview (`/mock-interview.html`), Free Resume Samples (`/resume-samples.html`).
+  * The Resume Score Checker reads the text of an uploaded PDF/DOCX/TXT in memory (nothing is stored) and scores it from fixed, documented weights.
+  * The interview bank has 224 questions with model answers. The Mock Interview scores answers on keywords, length and structure; the weights are editable in *Admin Portal > Interview Questions > Scoring settings*.
+  * Sample resumes are managed in *Admin Portal > Resume Samples* (files in `storage/resume-samples`, outside the public folder).
+* **Employer portal** (`/employer-portal/register`, `/employer-portal/login`): employers register, stay **Pending** until an administrator approves them (never automatic), payment is recorded by hand (Pending / Paid / Failed, no gateway), the administrator creates the account (the employer chooses the password through an emailed one-time link) and an account can be signed in on **one device at a time** (checked on the server; admin can force a log out). Manage everything in *Admin Portal > Employers*. For an approved employer, *Create company profile* opens the company form filled in from the registration.
+* **Application tracking**: candidates see five stages (Applied, Under Review, Shortlisted, Rejected, Selected); the detailed status stays visible beside it.
+* **Reported jobs**: every job page has "Report this job"; review reports in *Admin Portal > Reported Jobs*.
+
+## Adding a feature module (for developers)
+
+New features live in their own folders so they do not collide:
+
+* `server/modules/<name>/index.js` exporting `migrate(conn)`, `mountApi(api)`, `mountApp(app, ctx)` (all optional); loaded automatically.
+* `tools/pages/<name>.js` exporting `(kit) => { ... }` to generate pages; build only that module with `node tools/build-site.js --only=<name>`.
+* Put scripts in `assets/js/cuatro-<name>.js` and styles in `assets/css/cx-<name>.css`; tests in `tests/<name>.test.js` and `tests/e2e/<name>-check.js`.
+
+## Tests
+
+```bash
+npm test                      # 182 API/integration tests on a temporary database (never sends e-mail)
+```
+
+Browser checks (Microsoft Edge or Chrome) need a running test server with its own folders, for example:
+
+```powershell
+$env:MAIL_TRANSPORT='log'; $env:PORT='3125'; $env:SITE_URL='http://localhost:3125'
+$env:DATABASE_PATH="$env:TEMP\qa\db.sqlite"; $env:RESUME_DIR="$env:TEMP\qa\res"; $env:DISABLE_IP_RATE_LIMIT='true'
+$env:ADMIN_EMAIL='qa-admin@example.com'; $env:ADMIN_PASSWORD='QaAdminPass2026'
+node scripts/setup.js; node server/index.js *> "$env:TEMP\qa\server.log"
+# in another terminal:
+node tests/e2e/smoke.js http://localhost:3125 "$env:TEMP\qa\server.log"
+```
+
+Other scripts in `tests/e2e/` take the same two arguments (`careers-check`, `wizard-check`, `companies-check`, `admin-companies-check`, `employers-check`, `interview-check`, `resume-tools-check`, `tracking-check`, `email-flow`, `resume-check`, `employer-company-link-check`).

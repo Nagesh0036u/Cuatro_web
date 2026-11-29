@@ -157,4 +157,25 @@ const STATUS_INFO = {
   }
 };
 
-module.exports = { JOB_SELECT, jobView, isAccepting, notify, notifyHr, newApplicationCode, STATUS_INFO, todayStr, salaryLabel };
+/**
+ * The five stages shown to candidates. The detailed internal statuses (assessment, interview...) stay available as text.
+ *   Applied      <- Application Submitted
+ *   Under Review <- Under Review, Assessment Pending
+ *   Shortlisted  <- Shortlisted, Interview Scheduled, Interview Completed
+ *   Rejected     <- Rejected          Selected <- Selected
+ * A candidate's own "Withdrawn" is shown as Withdrawn.
+ */
+const TRACKING_STAGES = ['Applied', 'Under Review', 'Shortlisted', 'Rejected', 'Selected'];
+function trackingStage(status) {
+  switch (status) {
+    case 'Application Submitted': return 'Applied';
+    case 'Under Review': case 'Assessment Pending': return 'Under Review';
+    case 'Shortlisted': case 'Interview Scheduled': case 'Interview Completed': return 'Shortlisted';
+    case 'Rejected': return 'Rejected';
+    case 'Selected': return 'Selected';
+    case 'Withdrawn': return 'Withdrawn';
+    default: return 'Applied';
+  }
+}
+
+module.exports = { TRACKING_STAGES, trackingStage, JOB_SELECT, jobView, isAccepting, notify, notifyHr, newApplicationCode, STATUS_INFO, todayStr, salaryLabel };

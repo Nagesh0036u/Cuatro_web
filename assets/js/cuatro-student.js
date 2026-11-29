@@ -525,14 +525,29 @@
   }));
 
   // ------------------------------------------------------------------ applications
+  // The five stages candidates see; the detailed status text stays visible next to it.
+  function stageTracker(stage) {
+    if (stage === 'Withdrawn') return '<p class="cuatro-muted cx-track-note">You withdrew this application.</p>';
+    const last = stage === 'Rejected' ? 'Rejected' : 'Selected';
+    const steps = ['Applied', 'Under Review', 'Shortlisted', last];
+    const at = steps.indexOf(stage);
+    return '<ol class="cx-track" aria-label="Application progress">' + steps.map((s, i) => {
+      const state = i < at ? 'done' : i === at ? 'now' : 'todo';
+      const bad = s === 'Rejected' && state === 'now' ? ' cx-track__step--bad' : '';
+      return '<li class="cx-track__step cx-track__step--' + state + bad + '"' + (state === 'now' ? ' aria-current="step"' : '') + '><span class="cx-track__dot">' + (state === 'done' ? '&#10003;' : s === 'Rejected' ? '&times;' : i + 1) + '</span><span class="cx-track__label">' + s + '</span></li>';
+    }).join('') + '</ol>';
+  }
+  const companyCell = (a) => '<div class="cx-appco">' + (a.company_logo ? '<img class="cx-clogo cx-clogo--sm" src="' + e(a.company_logo) + '" alt="' + e(a.company) + ' logo" loading="lazy">' : '<span class="cx-logo cx-logo--sm" aria-hidden="true">' + e(String(a.company || '?').split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join('').toUpperCase()) + '</span>') + '<span>' + e(a.company || '') + '</span></div>';
+
   CT.on('student-applications', () => view(async (app) => {
     const { applications } = await CT.api('GET', '/api/student/applications');
     app.innerHTML = `${title('My Applications', 'Track every application you have submitted.')}
-      <div class="cuatro-box">${applications.length ? `<div class="cuatro-table-wrap"><table class="cuatro-table"><thead><tr><th>Application ID</th><th>Job</th><th>Category</th><th>Applied</th><th>Status</th><th>Last updated</th></tr></thead><tbody>
-        ${applications.map((a) => `<tr><td><a href="${P}/application-details?id=${encodeURIComponent(a.application_id)}">${e(a.application_id)}</a></td><td>${e(a.job_title)}</td><td>${e(a.category)}</td><td>${CT.fmtDate(a.applied_at)}</td><td>${CT.badge(a.status)}</td><td>${CT.fmtDate(a.updated_at, true)}</td></tr>`).join('')}</tbody></table></div>`
+      <div class="cuatro-box">${applications.length ? `<div class="cuatro-table-wrap"><table class="cuatro-table cx-apps"><thead><tr><th>Job</th><th>Company</th><th>Applied</th><th>Progress</th><th>Last updated</th></tr></thead><tbody>
+        ${applications.map((a) => `<tr><td><a href="${P}/application-details?id=${encodeURIComponent(a.application_id)}">${e(a.job_title)}</a><br><small class="cuatro-muted">${e(a.application_id)}</small></td>
+          <td>${companyCell(a)}</td><td>${CT.fmtDate(a.applied_at)}</td>
+          <td><div class="cx-stage">${CT.badge(a.stage)}</div>${stageTracker(a.stage)}<small class="cuatro-muted">${e(a.status)}</small></td><td>${CT.fmtDate(a.updated_at)}</td></tr>`).join('')}</tbody></table></div>`
         : `<div class="cuatro-empty"><p>You have not applied for any jobs yet.</p><a class="ostech-btn" href="${P}/find-jobs">Find jobs</a></div>`}</div>`;
   }));
-
   function timeline(status, history) {
     const reached = {}; history.forEach((h) => { reached[h.new_status] = true; });
     const stages = [{ k: 'Application Submitted' }, { k: 'Under Review' }, { k: 'Shortlisted' }];
@@ -563,7 +578,7 @@
     const draw = async () => {
       const { application: a, history } = await CT.api('GET', `/api/student/applications/${encodeURIComponent(code)}`);
       app.innerHTML = `${title(e(a.job_title), `Application ID <strong>${e(a.application_id)}</strong>`)}
-        <div class="cuatro-box"><div class="cuatro-box__head"><h3>Status</h3>${CT.badge(a.status)}</div>${timeline(a.status, history)}
+        <div class="cuatro-box"><div class="cuatro-box__head"><h3>Status</h3>${CT.badge(a.stage)}</div>${stageTracker(a.stage)}<p class="cuatro-muted">Current step: <strong>${e(a.status)}</strong> at ${companyCell(a)}</p>${timeline(a.status, history)}
           ${a.status === 'Withdrawn' ? '<p class="cuatro-muted cuatro-mt">You withdrew this application.</p>' : ''}
           ${a.candidate_message ? `<div class="cuatro-notice cuatro-mt"><strong>Message from Cuatro:</strong> ${e(a.candidate_message)}</div>` : ''}
           ${a.next_step ? `<p class="cuatro-muted"><strong>Next step:</strong> ${e(a.next_step)}</p>` : ''}

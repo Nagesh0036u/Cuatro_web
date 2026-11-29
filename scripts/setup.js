@@ -5,6 +5,7 @@ const config = require('../server/config');
 const db = require('../server/db');
 const { ensureInitialAdmin } = require('../server/bootstrap');
 const { seedDemoJobs, seedDemoCompanies } = require('./seed-demo');
+const { seed: seedResumeSamples } = require('./seed-resume-samples');
 
 (async () => {
   db.open();
@@ -14,6 +15,8 @@ const { seedDemoJobs, seedDemoCompanies } = require('./seed-demo');
     const n = seedDemoJobs();
     const nc = seedDemoCompanies();
   if (nc) console.log(`Seeded ${nc} fictional DEMONSTRATION companies.`);
+  const rs = seedResumeSamples();
+  if (rs && rs.created) console.log(`Added ${rs.created} sample resumes (fictional people, labelled SAMPLE). Manage them in Admin Portal > Resume Samples.`);
   if (n) console.log(`Seeded ${n} DEMONSTRATION jobs. Delete or unpublish them in the Admin Portal when you add real vacancies.`);
   }
   console.log('Setup complete. Start the site with: npm start');

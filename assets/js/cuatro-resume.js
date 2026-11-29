@@ -57,7 +57,7 @@
   const dateStr = (o) => [o.start, o.current ? 'Present' : o.end].filter(Boolean).join(' &ndash; ');
   const shortUrl = (u) => String(u || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
   const contacts = (p) => [p.email, p.phone, p.location, shortUrl(p.linkedin), shortUrl(p.github), shortUrl(p.website)].filter(Boolean);
-  const sec = (title, inner, cls) => (inner && inner.trim() ? `<section class="rs-sec ${cls || ''}"><div class="rs-h">${title}</div>${inner}</section>` : '');
+  const sec = (title, inner, cls, key) => (inner && inner.trim() ? `<section class="rs-sec ${cls || ''}"${key ? ` data-section="${key}"` : ''}><div class="rs-h">${title}</div>${inner}</section>` : '');
   const bullets = (s, max) => { const l = lines(s).slice(0, max || 99); return l.length ? `<ul class="rs-list">${l.map((x) => `<li>${e(x)}</li>`).join('')}</ul>` : ''; };
   const allSkills = (d) => d.skills.flatMap((g) => String(g.items || '').split(',').map((s) => s.trim()).filter(Boolean));
 
@@ -89,26 +89,59 @@
   const contactHtml = (d) => { const c = contacts(d.personal); return c.length ? `<div class="rs-contact">${c.map((x) => `<span>${e(x)}</span>`).join('')}</div>` : ''; };
   const headHtml = (d) => `<div class="rs-name">${nameHtml(d)}</div>${d.personal.headline ? `<div class="rs-headline">${e(d.personal.headline)}</div>` : ''}${contactHtml(d)}`;
 
+  // ------------------------------------------------------------------ section order
+  // Every template lists its sections by key. A saved "sectionOrder" (set with the up / down buttons) overrides the template's own order,
+  // and sections in "hiddenSections" are left out. The same renderer feeds the live preview, the print / PDF output and the gallery thumbnails.
+  const SECTION_KEYS = ['summary', 'skills', 'experience', 'education', 'projects', 'certifications', 'achievements', 'languages'];
+  const SECTION_LABELS = { summary: 'Summary / objective', skills: 'Skills', experience: 'Experience / internships', education: 'Education', projects: 'Projects', certifications: 'Certifications', achievements: 'Achievements', languages: 'Languages' };
+  const SPECS = {
+    chronological: { skills: 'skillsInline', order: ['summary', 'experience', 'education', 'projects', 'skills', 'certifications', 'achievements', 'languages'], t: { summary: 'Summary', experience: 'Experience', education: 'Education', projects: 'Projects', skills: 'Skills', certifications: 'Certifications', achievements: 'Achievements', languages: 'Languages' } },
+    functional: { skills: 'skillsBlocks', exp: 'workHistory', order: ['summary', 'skills', 'achievements', 'projects', 'experience', 'education', 'certifications', 'languages'], t: { summary: 'Summary', skills: 'Skills &amp; Areas of Expertise', achievements: 'Key Achievements', projects: 'Projects', experience: 'Work History', education: 'Education', certifications: 'Certifications', languages: 'Languages' } },
+    combination: { skills: 'chips', order: ['summary', 'skills', 'experience', 'projects', 'education', 'certifications', 'achievements', 'languages'], t: { summary: 'Summary', skills: 'Core Skills', experience: 'Professional Experience', projects: 'Projects', education: 'Education', certifications: 'Certifications', achievements: 'Achievements', languages: 'Languages' } },
+    mini: { skills: 'skillsInline', order: ['summary', 'skills', 'experience', 'education', 'projects', 'certifications'], t: { summary: 'Profile', skills: 'Key Skills', experience: 'Experience', education: 'Education', projects: 'Project', certifications: 'Certifications' } },
+    targeted: { skills: 'chips', order: ['summary', 'skills', 'experience', 'projects', 'education', 'certifications', 'achievements', 'languages'], t: { summary: 'Summary', skills: 'Relevant Skills', experience: 'Experience', projects: 'Projects', education: 'Education', certifications: 'Certifications', achievements: 'Achievements', languages: 'Languages' } },
+    modern: { skills: 'sideSkills', order: ['summary', 'experience', 'projects', 'education', 'achievements', 'skills', 'certifications', 'languages'], t: { summary: 'Profile', experience: 'Experience', projects: 'Projects', education: 'Education', achievements: 'Achievements', skills: 'Skills', certifications: 'Certifications', languages: 'Languages' }, side: ['skills', 'certifications', 'languages'] },
+    executive: { skills: 'skillsInline', order: ['summary', 'experience', 'education', 'skills', 'projects', 'certifications', 'achievements', 'languages'], t: { summary: 'Professional Summary', experience: 'Professional Experience', education: 'Education', skills: 'Core Competencies', projects: 'Projects', certifications: 'Certifications', achievements: 'Honours &amp; Achievements', languages: 'Languages' } },
+    fresher: { skills: 'skillsInline', order: ['summary', 'education', 'projects', 'skills', 'experience', 'certifications', 'achievements', 'languages'], t: { summary: 'Career Objective', education: 'Education', projects: 'Projects', skills: 'Skills', experience: 'Internships &amp; Experience', certifications: 'Certifications', achievements: 'Achievements', languages: 'Languages' } },
+    creative: { skills: 'chips', order: ['summary', 'experience', 'projects', 'skills', 'education', 'certifications', 'languages', 'achievements'], t: { summary: 'About Me', experience: 'Experience', projects: 'Projects', skills: 'Skills', education: 'Education', certifications: 'Certifications', languages: 'Languages', achievements: 'Achievements' }, side: ['skills', 'education', 'certifications', 'languages', 'achievements'] },
+    minimal: { skills: 'chips', order: ['summary', 'skills', 'experience', 'projects', 'education', 'certifications', 'achievements', 'languages'], t: { summary: 'Summary', skills: 'Skills', experience: 'Experience', projects: 'Projects', education: 'Education', certifications: 'Certifications', achievements: 'Achievements', languages: 'Languages' } }
+  };
+  const BLOCK_OF = { summary: 'summary', education: 'education', projects: 'projects', certifications: 'certs', achievements: 'achievements', languages: 'languages' };
+  const specOf = (template) => SPECS[template] || SPECS.chronological;
+  /** The order that applies now: the saved order, or the template's own order when nothing was saved. */
+  function effectiveOrder(d, template) {
+    const saved = Array.isArray(d.sectionOrder) ? d.sectionOrder.filter((k) => SECTION_KEYS.indexOf(k) >= 0) : [];
+    if (!saved.length) return specOf(template).order.concat(SECTION_KEYS.filter((k) => specOf(template).order.indexOf(k) < 0));
+    return saved.concat(SECTION_KEYS.filter((k) => saved.indexOf(k) < 0));
+  }
+  const isHidden = (d, k) => Array.isArray(d.hiddenSections) && d.hiddenSections.indexOf(k) >= 0;
+  /** HTML of the sections in order. "pick" optionally limits them to one column / zone. */
+  function sectionsHtml(d, b, template, pick) {
+    const spec = specOf(template);
+    return effectiveOrder(d, template).filter((k) => spec.t[k] && !isHidden(d, k) && (!pick || pick(k)))
+      .map((k) => sec(spec.t[k], b[k === 'skills' ? spec.skills : k === 'experience' ? (spec.exp || 'experience') : BLOCK_OF[k]], '', k)).join('');
+  }
+
   const LAYOUTS = {
-    chronological: (d) => { const b = blocks(d); return `<div class="rs-head">${headHtml(d)}</div>${sec('Summary', b.summary)}${sec('Experience', b.experience)}${sec('Education', b.education)}${sec('Projects', b.projects)}${sec('Skills', b.skillsInline)}${sec('Certifications', b.certs)}${sec('Achievements', b.achievements)}${sec('Languages', b.languages)}`; },
-    functional: (d) => { const b = blocks(d); return `<div class="rs-head">${headHtml(d)}</div>${sec('Summary', b.summary)}${sec('Skills &amp; Areas of Expertise', b.skillsBlocks)}${sec('Key Achievements', b.achievements)}${sec('Projects', b.projects)}${sec('Work History', b.workHistory)}${sec('Education', b.education)}${sec('Certifications', b.certs)}${sec('Languages', b.languages)}`; },
-    combination: (d) => { const b = blocks(d); const c = contacts(d.personal); return `<div class="rs-head"><div><div class="rs-name">${nameHtml(d)}</div>${d.personal.headline ? `<div class="rs-headline">${e(d.personal.headline)}</div>` : ''}</div>${c.length ? `<div class="rs-contact">${c.map((x) => `<span>${e(x)}</span>`).join('')}</div>` : ''}</div><div class="rs-body">${sec('Summary', b.summary)}${sec('Core Skills', b.chips)}${sec('Professional Experience', b.experience)}${sec('Projects', b.projects)}${sec('Education', b.education)}${sec('Certifications', b.certs)}${sec('Achievements', b.achievements)}${sec('Languages', b.languages)}</div>`; },
-    mini: (d) => { const b = blocks(d, { expLimit: 2, maxBullets: 2, eduLimit: 1, projLimit: 1, certLimit: 3, summaryMax: 280 }); return `<div class="rs-head">${headHtml(d)}</div>${sec('Profile', b.summary)}${sec('Key Skills', b.skillsInline)}${sec('Experience', b.experience)}${sec('Education', b.education)}${sec('Project', b.projects)}${sec('Certifications', b.certs)}`; },
+    chronological: (d) => `<div class="rs-head">${headHtml(d)}</div>${sectionsHtml(d, blocks(d), 'chronological')}`,
+    functional: (d) => `<div class="rs-head">${headHtml(d)}</div>${sectionsHtml(d, blocks(d), 'functional')}`,
+    combination: (d) => { const c = contacts(d.personal); return `<div class="rs-head"><div><div class="rs-name">${nameHtml(d)}</div>${d.personal.headline ? `<div class="rs-headline">${e(d.personal.headline)}</div>` : ''}</div>${c.length ? `<div class="rs-contact">${c.map((x) => `<span>${e(x)}</span>`).join('')}</div>` : ''}</div><div class="rs-body">${sectionsHtml(d, blocks(d), 'combination')}</div>`; },
+    mini: (d) => `<div class="rs-head">${headHtml(d)}</div>${sectionsHtml(d, blocks(d, { expLimit: 2, maxBullets: 2, eduLimit: 1, projLimit: 1, certLimit: 3, summaryMax: 280 }), 'mini')}`,
     targeted: (d) => {
-      const b = blocks(d); const t = d.target;
+      const t = d.target;
       const bar = t.jobTitle ? `<div class="rs-target">Applying for: ${e(t.jobTitle)}${t.company ? ` at ${e(t.company)}` : ''}</div>` : '';
       const kq = lines(t.keyQualifications);
       const keyq = kq.length ? `<div class="rs-keyq"><span class="rs-role">Why I am a strong fit</span><ul class="rs-list">${kq.map((x) => `<li>${e(x)}</li>`).join('')}</ul></div>` : '';
-      return `<div class="rs-head">${headHtml(d)}</div>${bar}${keyq}${sec('Summary', b.summary)}${sec('Relevant Skills', b.chips)}${sec('Experience', b.experience)}${sec('Projects', b.projects)}${sec('Education', b.education)}${sec('Certifications', b.certs)}${sec('Achievements', b.achievements)}${sec('Languages', b.languages)}`;
+      return `<div class="rs-head">${headHtml(d)}</div>${bar}${keyq}${sectionsHtml(d, blocks(d), 'targeted')}`;
     },
     modern: (d) => {
-      const b = blocks(d); const c = contacts(d.personal);
-      return `<aside class="rs-side">${sec('Contact', c.map((x) => `<div class="rs-side-line">${e(x)}</div>`).join(''))}${sec('Skills', b.sideSkills)}${sec('Certifications', b.certs)}${sec('Languages', b.languages)}</aside><div class="rs-main"><div class="rs-name">${nameHtml(d)}</div>${d.personal.headline ? `<div class="rs-headline">${e(d.personal.headline)}</div>` : ''}${sec('Profile', b.summary)}${sec('Experience', b.experience)}${sec('Projects', b.projects)}${sec('Education', b.education)}${sec('Achievements', b.achievements)}</div>`;
+      const b = blocks(d); const c = contacts(d.personal); const side = specOf('modern').side;
+      return `<aside class="rs-side">${sec('Contact', c.map((x) => `<div class="rs-side-line">${e(x)}</div>`).join(''))}${sectionsHtml(d, b, 'modern', (k) => side.indexOf(k) >= 0)}</aside><div class="rs-main"><div class="rs-name">${nameHtml(d)}</div>${d.personal.headline ? `<div class="rs-headline">${e(d.personal.headline)}</div>` : ''}${sectionsHtml(d, b, 'modern', (k) => side.indexOf(k) < 0)}</div>`;
     },
-    executive: (d) => { const b = blocks(d); return `<div class="rs-head">${headHtml(d)}</div>${sec('Professional Summary', b.summary)}${sec('Professional Experience', b.experience)}${sec('Education', b.education)}${sec('Core Competencies', b.skillsInline)}${sec('Projects', b.projects)}${sec('Certifications', b.certs)}${sec('Honours &amp; Achievements', b.achievements)}${sec('Languages', b.languages)}`; },
-    fresher: (d) => { const b = blocks(d); return `<div class="rs-head">${headHtml(d)}</div>${sec('Career Objective', b.summary)}${sec('Education', b.education)}${sec('Projects', b.projects)}${sec('Skills', b.skillsInline)}${sec('Internships &amp; Experience', b.experience)}${sec('Certifications', b.certs)}${sec('Achievements', b.achievements)}${sec('Languages', b.languages)}`; },
-    creative: (d) => { const b = blocks(d); return `<div class="rs-head">${headHtml(d)}</div><div class="rs-grid"><div>${sec('About Me', b.summary)}${sec('Experience', b.experience)}${sec('Projects', b.projects)}</div><div>${sec('Skills', b.chips)}${sec('Education', b.education)}${sec('Certifications', b.certs)}${sec('Languages', b.languages)}${sec('Achievements', b.achievements)}</div></div>`; },
-    minimal: (d) => { const b = blocks(d); return `<div class="rs-head">${headHtml(d)}</div>${sec('Summary', b.summary)}${sec('Skills', b.chips)}${sec('Experience', b.experience)}${sec('Projects', b.projects)}${sec('Education', b.education)}${sec('Certifications', b.certs)}${sec('Achievements', b.achievements)}${sec('Languages', b.languages)}`; }
+    executive: (d) => `<div class="rs-head">${headHtml(d)}</div>${sectionsHtml(d, blocks(d), 'executive')}`,
+    fresher: (d) => `<div class="rs-head">${headHtml(d)}</div>${sectionsHtml(d, blocks(d), 'fresher')}`,
+    creative: (d) => { const b = blocks(d); const side = specOf('creative').side; return `<div class="rs-head">${headHtml(d)}</div><div class="rs-grid"><div>${sectionsHtml(d, b, 'creative', (k) => side.indexOf(k) < 0)}</div><div>${sectionsHtml(d, b, 'creative', (k) => side.indexOf(k) >= 0)}</div></div>`; },
+    minimal: (d) => `<div class="rs-head">${headHtml(d)}</div>${sectionsHtml(d, blocks(d), 'minimal')}`
   };
 
   function renderResume(template, d) {
@@ -209,31 +242,51 @@
   function formHtml(doc, open) {
     const d = doc.data;
     const sec = (id, title, body) => `<details class="rb-sec" data-sec="${id}"${open.has(id) ? ' open' : ''}><summary>${title}</summary><div class="rb-sec__body">${body}</div></details>`;
-    return [
-      sec('personal', 'Personal details', `<div class="rb-grid2">${fld(d, 'personal.full_name', 'Full name', { max: 100 })}${fld(d, 'personal.headline', 'Professional title', { max: 120, ph: 'e.g. Software Developer' })}
+    const parts = {
+      personal: sec('personal', 'Personal details', `<div class="rb-grid2">${fld(d, 'personal.full_name', 'Full name', { max: 100 })}${fld(d, 'personal.headline', 'Professional title', { max: 120, ph: 'e.g. Software Developer' })}
         ${fld(d, 'personal.email', 'Email', { type: 'email', max: 120 })}${fld(d, 'personal.phone', 'Phone', { type: 'tel', max: 40 })}
         ${fld(d, 'personal.location', 'Location', { max: 100 })}${fld(d, 'personal.linkedin', 'LinkedIn', { max: 200, ph: 'linkedin.com/in/yourname' })}
         ${fld(d, 'personal.github', 'GitHub / portfolio', { max: 200 })}${fld(d, 'personal.website', 'Website', { max: 200 })}</div>`),
-      sec('summary', 'Summary / objective', fld(d, 'summary', 'Write 2 to 4 lines about you', { area: true, rows: 5, max: 1200, ph: 'Who you are, what you do well and what role you want.' })),
-      sec('experience', 'Experience / internships', repeater(d, 'experience', 'experience', (x, i) => x.title || x.company || `Experience ${i + 1}`, (i) => `<div class="rb-grid2">
+      summary: sec('summary', 'Summary / objective', fld(d, 'summary', 'Write 2 to 4 lines about you', { area: true, rows: 5, max: 1200, ph: 'Who you are, what you do well and what role you want.' })),
+      experience: sec('experience', 'Experience / internships', repeater(d, 'experience', 'experience', (x, i) => x.title || x.company || `Experience ${i + 1}`, (i) => `<div class="rb-grid2">
         ${fld(d, `experience.${i}.title`, 'Job title', { max: 120 })}${fld(d, `experience.${i}.company`, 'Company', { max: 120 })}
         ${fld(d, `experience.${i}.location`, 'Location', { max: 100 })}${fld(d, `experience.${i}.start`, 'Start (e.g. Jan 2024)', { max: 30 })}</div>
         <label class="rb-check"><input type="checkbox" data-path="experience.${i}.current"${d.experience[i].current ? ' checked' : ''}> I currently work here</label>
         ${d.experience[i].current ? '' : fld(d, `experience.${i}.end`, 'End (e.g. Jun 2025)', { max: 30 })}
         ${fld(d, `experience.${i}.bullets`, 'What you did (one achievement per line)', { area: true, rows: 5, max: 2000, help: 'Start with an action word and add numbers where you can.' })}`)),
-      sec('education', 'Education', repeater(d, 'education', 'education', (x, i) => x.degree || x.school || `Education ${i + 1}`, (i) => `<div class="rb-grid2">
+      education: sec('education', 'Education', repeater(d, 'education', 'education', (x, i) => x.degree || x.school || `Education ${i + 1}`, (i) => `<div class="rb-grid2">
         ${fld(d, `education.${i}.degree`, 'Degree / course', { max: 150 })}${fld(d, `education.${i}.school`, 'College / school', { max: 150 })}
         ${fld(d, `education.${i}.location`, 'Location', { max: 100 })}${fld(d, `education.${i}.score`, 'Grade / CGPA / %', { max: 40 })}
         ${fld(d, `education.${i}.start`, 'Start year', { max: 30 })}${fld(d, `education.${i}.end`, 'End year', { max: 30 })}</div>
         ${fld(d, `education.${i}.details`, 'Extra details', { area: true, rows: 2, max: 600 })}`)),
-      sec('projects', 'Projects', repeater(d, 'projects', 'project', (x, i) => x.name || `Project ${i + 1}`, (i) => `${fld(d, `projects.${i}.name`, 'Project name', { max: 120 })}
+      projects: sec('projects', 'Projects', repeater(d, 'projects', 'project', (x, i) => x.name || `Project ${i + 1}`, (i) => `${fld(d, `projects.${i}.name`, 'Project name', { max: 120 })}
         <div class="rb-grid2">${fld(d, `projects.${i}.tech`, 'Technologies used', { max: 200 })}${fld(d, `projects.${i}.link`, 'Link', { max: 200 })}</div>
         ${fld(d, `projects.${i}.description`, 'Description', { area: true, rows: 3, max: 1000 })}`)),
-      sec('skills', 'Skills', `<p class="cuatro-muted" style="font-size:13px">Group your skills (for example Languages, Tools). Separate items with commas. These skills also help job matching.</p>${repeater(d, 'skills', 'skill group', (x, i) => x.name || `Skill group ${i + 1}`, (i) => `${fld(d, `skills.${i}.name`, 'Group name', { max: 60, ph: 'e.g. Programming' })}${fld(d, `skills.${i}.items`, 'Skills (comma separated)', { max: 400, ph: 'Python, SQL, React' })}`)}`),
-      sec('certifications', 'Certifications', repeater(d, 'certifications', 'certification', (x, i) => x.name || `Certification ${i + 1}`, (i) => `${fld(d, `certifications.${i}.name`, 'Certificate name', { max: 150 })}<div class="rb-grid2">${fld(d, `certifications.${i}.issuer`, 'Issued by', { max: 120 })}${fld(d, `certifications.${i}.year`, 'Year', { max: 20 })}</div>`)),
-      sec('more', 'Achievements and languages', `${fld(d, 'achievements', 'Achievements (one per line)', { area: true, rows: 4, max: 1500 })}${fld(d, 'languages', 'Languages', { max: 200, ph: 'English, Hindi' })}`),
-      sec('target', 'Target job (Targeted template)', `<p class="cuatro-muted" style="font-size:13px">Used by the <strong>Targeted Application</strong> template to tailor your resume to one role.</p>${fld(d, 'target.jobTitle', 'Job you are applying for', { max: 120 })}${fld(d, 'target.company', 'Company', { max: 120 })}${fld(d, 'target.keyQualifications', 'Why you fit (one point per line)', { area: true, rows: 4, max: 800 })}`)
-    ].join('');
+      skills: sec('skills', 'Skills', `<p class="cuatro-muted" style="font-size:13px">Group your skills (for example Languages, Tools). Separate items with commas. These skills also help job matching.</p>${repeater(d, 'skills', 'skill group', (x, i) => x.name || `Skill group ${i + 1}`, (i) => `${fld(d, `skills.${i}.name`, 'Group name', { max: 60, ph: 'e.g. Programming' })}${fld(d, `skills.${i}.items`, 'Skills (comma separated)', { max: 400, ph: 'Python, SQL, React' })}`)}`),
+      certifications: sec('certifications', 'Certifications', repeater(d, 'certifications', 'certification', (x, i) => x.name || `Certification ${i + 1}`, (i) => `${fld(d, `certifications.${i}.name`, 'Certificate name', { max: 150 })}<div class="rb-grid2">${fld(d, `certifications.${i}.issuer`, 'Issued by', { max: 120 })}${fld(d, `certifications.${i}.year`, 'Year', { max: 20 })}</div>`)),
+      achievements: sec('achievements', 'Achievements', fld(d, 'achievements', 'Achievements (one per line)', { area: true, rows: 4, max: 1500 })),
+      languages: sec('languages', 'Languages', fld(d, 'languages', 'Languages', { max: 200, ph: 'English, Hindi' })),
+      target: sec('target', 'Target job (Targeted template)', `<p class="cuatro-muted" style="font-size:13px">Used by the <strong>Targeted Application</strong> template to tailor your resume to one role.</p>${fld(d, 'target.jobTitle', 'Job you are applying for', { max: 120 })}${fld(d, 'target.company', 'Company', { max: 120 })}${fld(d, 'target.keyQualifications', 'Why you fit (one point per line)', { area: true, rows: 4, max: 800 })}`)
+    };
+    // the form sections follow the resume order, so moving a section moves its form block too
+    return orderPanel(doc) + [parts.personal].concat(effectiveOrder(d, doc.template).map((k) => parts[k]), [parts.target]).join('');
+  }
+
+  /** "Sections" panel: move sections up / down (buttons or drag and drop) and show / hide them. */
+  function orderPanel(doc) {
+    const d = doc.data; const order = effectiveOrder(d, doc.template); const spec = specOf(doc.template);
+    const rows = order.filter((k) => spec.t[k]).map((k, i, arr) => `<li class="rb-ord${isHidden(d, k) ? ' is-hidden' : ''}" draggable="true" data-key="${k}">
+        <span class="rb-ord__grip" aria-hidden="true">&#8942;&#8942;</span>
+        <span class="rb-ord__name" id="rb-ord-${k}">${e(SECTION_LABELS[k])}${isHidden(d, k) ? ' <em>(hidden)</em>' : ''}</span>
+        <span class="rb-item__tools">
+          <button type="button" class="rb-icon" data-sec-op="up" data-key="${k}" aria-label="Move ${e(SECTION_LABELS[k])} up"${i === 0 ? ' disabled' : ''}>&uarr;</button>
+          <button type="button" class="rb-icon" data-sec-op="down" data-key="${k}" aria-label="Move ${e(SECTION_LABELS[k])} down"${i === arr.length - 1 ? ' disabled' : ''}>&darr;</button>
+          <button type="button" class="rb-icon rb-ord__vis" data-sec-op="toggle" data-key="${k}" aria-pressed="${isHidden(d, k) ? 'true' : 'false'}" aria-label="${isHidden(d, k) ? 'Show' : 'Hide'} ${e(SECTION_LABELS[k])} on the resume">${isHidden(d, k) ? 'Show' : 'Hide'}</button>
+        </span></li>`).join('');
+    return `<div class="rb-order" id="rb-order"><div class="rb-order__head"><strong>Sections and order</strong>
+        <button type="button" class="rb-icon rb-ord__reset" data-sec-op="reset"${(d.sectionOrder && d.sectionOrder.length) || (d.hiddenSections && d.hiddenSections.length) ? '' : ' disabled'}>Reset to template order</button></div>
+      <p class="cuatro-muted" style="font-size:13px;margin:0 0 8px">Use the arrows (or drag a row) to change the order on your resume. Hide a section to leave it out without deleting what you wrote.</p>
+      <ul class="rb-ord__list" id="rb-ord-list" aria-label="Resume sections in order">${rows}</ul><p class="rb-ord__live cx-sr" id="rb-ord-live" role="status" aria-live="polite"></p></div>`;
   }
 
   CT.on('student-resume-editor', () => CT.portalView(async (app) => {
@@ -328,8 +381,61 @@
       else if (op === 'down' && i < arr.length - 1) [arr[i + 1], arr[i]] = [arr[i], arr[i + 1]];
       drawForm(); changed();
     });
+    // ---- section order: buttons (keyboard friendly) and drag and drop
+    function visibleKeys() { const spec = specOf(doc.template); return effectiveOrder(doc.data, doc.template).filter((k) => spec.t[k]); }
+    function setOrder(full, say, focusKey, focusOp) {
+      doc.data.sectionOrder = full;
+      drawForm(); changed();
+      const live = $('#rb-ord-live'); if (live) live.textContent = say || '';
+      const btn = form.querySelector(`[data-sec-op="${focusOp}"][data-key="${focusKey}"]`);
+      const alt = form.querySelector(`[data-sec-op="${focusOp === 'up' ? 'down' : 'up'}"][data-key="${focusKey}"]`);
+      const target = btn && !btn.disabled ? btn : (alt && !alt.disabled ? alt : btn);
+      if (target) target.focus();
+    }
+    function moveKey(key, dir) {
+      const full = effectiveOrder(doc.data, doc.template).slice(); const vis = visibleKeys();
+      const i = vis.indexOf(key); const j = i + dir;
+      if (i < 0 || j < 0 || j >= vis.length) return;
+      const a = full.indexOf(key); const b = full.indexOf(vis[j]);
+      full[a] = vis[j]; full[b] = key;
+      setOrder(full, `${SECTION_LABELS[key]} moved ${dir < 0 ? 'up' : 'down'} to position ${j + 1} of ${vis.length}.`, key, dir < 0 ? 'up' : 'down');
+    }
+    form.addEventListener('click', (ev) => {
+      const b = ev.target.closest('[data-sec-op]'); if (!b || b.disabled) return;
+      const op = b.getAttribute('data-sec-op'); const key = b.getAttribute('data-key');
+      if (op === 'up') moveKey(key, -1);
+      else if (op === 'down') moveKey(key, 1);
+      else if (op === 'toggle') {
+        const hid = new Set(doc.data.hiddenSections || []);
+        if (hid.has(key)) hid.delete(key); else hid.add(key);
+        doc.data.hiddenSections = Array.from(hid);
+        if (!doc.data.sectionOrder || !doc.data.sectionOrder.length) doc.data.sectionOrder = effectiveOrder(doc.data, doc.template);
+        drawForm(); changed();
+        $('#rb-ord-live').textContent = `${SECTION_LABELS[key]} is now ${hid.has(key) ? 'hidden' : 'shown'} on the resume.`;
+        const again = form.querySelector(`[data-sec-op="toggle"][data-key="${key}"]`); if (again) again.focus();
+      } else if (op === 'reset') {
+        doc.data.sectionOrder = []; doc.data.hiddenSections = [];
+        drawForm(); changed(); $('#rb-ord-live').textContent = 'Sections reset to the template order.';
+        const first = form.querySelector('[data-sec-op="toggle"]'); if (first) first.focus();
+      }
+    });
+    let dragKey = null;
+    form.addEventListener('dragstart', (ev) => { const li = ev.target.closest && ev.target.closest('.rb-ord'); if (!li) return; dragKey = li.getAttribute('data-key'); li.classList.add('is-drag'); if (ev.dataTransfer) { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', dragKey); } });
+    form.addEventListener('dragend', () => { dragKey = null; form.querySelectorAll('.rb-ord').forEach((x) => x.classList.remove('is-drag', 'is-over')); });
+    form.addEventListener('dragover', (ev) => { const li = ev.target.closest && ev.target.closest('.rb-ord'); if (!li || !dragKey) return; ev.preventDefault(); form.querySelectorAll('.rb-ord').forEach((x) => x.classList.toggle('is-over', x === li && x.getAttribute('data-key') !== dragKey)); });
+    form.addEventListener('drop', (ev) => {
+      const li = ev.target.closest && ev.target.closest('.rb-ord'); if (!li || !dragKey) return;
+      ev.preventDefault();
+      const to = li.getAttribute('data-key'); const from = dragKey; dragKey = null;
+      if (to === from) return;
+      const full = effectiveOrder(doc.data, doc.template).filter((k) => k !== from);
+      const vis = visibleKeys(); const movingDown = vis.indexOf(from) < vis.indexOf(to);
+      full.splice(full.indexOf(to) + (movingDown ? 1 : 0), 0, from);
+      const pos = full.filter((k) => specOf(doc.template).t[k]).indexOf(from) + 1;
+      setOrder(full, `${SECTION_LABELS[from]} moved to position ${pos} of ${vis.length}.`, from, 'up');
+    });
     $('#rb-title').addEventListener('input', (ev) => { doc.title = ev.target.value; changed(); });
-    $('#rb-template').addEventListener('change', (ev) => { doc.template = ev.target.value; changed(); });
+    $('#rb-template').addEventListener('change', (ev) => { doc.template = ev.target.value; drawForm(); changed(); });
     $('#rb-font').addEventListener('change', (ev) => { doc.data.settings.font = ev.target.value; changed(); });
     $('#rb-accent').addEventListener('input', (ev) => { doc.data.settings.accent = ev.target.value; changed(); });
     $('#rb-save').addEventListener('click', () => { clearTimeout(timer); save(false); });

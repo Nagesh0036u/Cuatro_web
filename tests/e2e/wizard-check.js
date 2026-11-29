@@ -97,7 +97,7 @@ async function codeFor(email) {
   await page.click('.cx-loc__list button[data-v="Bangalore"]');
   await center('.cx-loc'); await page.fill('.cx-loc__search', 'mum'); await page.click('.cx-loc__list button[data-v="Mumbai"]');
   // a real visitor clicks the pill with the mouse: click the middle of it and read the state back
-  const realClick = async (sel) => { await center(sel); const b = await (await page.$(sel)).boundingBox(); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
+  const realClick = async (sel) => { await page.locator(sel).scrollIntoViewIfNeeded(); await page.waitForTimeout(400); await page.click(sel); }; // click the label as a visitor would; waits for scrolling to finish
   await realClick('label[for="preferred_employment_types-0"]'); await realClick('label[for="preferred_work_modes-2"]');
   console.log('PILL STATE', await page.isChecked('#preferred_employment_types-0'), await page.isChecked('#preferred_work_modes-2'));
   check(await page.isChecked('#preferred_employment_types-0') && await page.isChecked('#preferred_work_modes-2'), 'clicking a choice pill ticks it');

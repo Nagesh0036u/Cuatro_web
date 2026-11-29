@@ -84,7 +84,17 @@ ${services.map((s) => `                                    <li><a href="${p}${s.
                                 </ul>
                             </li>
                             <li><a href="${p}companies.html">Companies</a></li>
-                            <li><a href="${p}career-tools.html">Career Tools</a></li>
+                            <li class="dropdown">
+                                <a href="${p}career-tools.html">Career Tools</a>
+                                <ul class="sub-menu">
+                                    <li><a href="${p}career-tools.html">All Career Tools</a></li>
+                                    <li><a href="${p}resume-score.html">Resume Score Checker</a></li>
+                                    <li><a href="${p}student-portal/resume-builder">Resume Maker</a></li>
+                                    <li><a href="${p}interview-qa.html">Interview Q&amp;A</a></li>
+                                    <li><a href="${p}mock-interview.html">Mock Interview</a></li>
+                                    <li><a href="${p}resume-samples.html">Free Resume Samples</a></li>
+                                </ul>
+                            </li>
                             <li class="dropdown">
                                 <a href="${p}careers.html">Careers at Cuatro</a>
                                 <ul class="sub-menu">
@@ -1289,7 +1299,7 @@ function buildCareers() {
             </div>
         </section>
 `;
-  page({ file: 'job-details.html', title: 'Job Details', desc: 'Job details at Cuatro Tech Solutions.', body: detailBody, scripts: ['cuatro-careers.js'], dataPage: 'job-details' });
+  page({ file: 'job-details.html', title: 'Job Details', desc: 'Job details at Cuatro Tech Solutions.', body: detailBody, scripts: ['cuatro-careers.js', 'cuatro-job-reports.js'], dataPage: 'job-details' });
 
   // ---- company discovery -------------------------------------------------------------------------
   const companiesBody = `${pageHeader('Explore Companies', [{ label: 'Companies' }], p)}
@@ -1355,6 +1365,7 @@ const adminNav = [
   ['applications', 'Applications', 'fa-briefcase'],
   ['jobs', 'Jobs', 'fa-list'],
   ['companies', 'Companies', 'fa-building'],
+  ['job-reports', 'Reported Jobs', 'fa-flag'],
   ['employers', 'Employers', 'fa-handshake'],
   ['interview-questions', 'Interview Questions', 'fa-question-circle'],
   ['resume-samples', 'Resume Samples', 'fa-file-alt'],

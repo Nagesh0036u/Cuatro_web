@@ -12,7 +12,7 @@ const matching = require('../matching');
 const { extractSkills } = require('../skills');
 const { detectType, extractText } = require('../resumeParser');
 const { Validator, wrap, HttpError, iso } = require('../util');
-const { JOB_SELECT, jobView, isAccepting, notify, notifyHr, newApplicationCode, STATUS_INFO, todayStr } = require('../services');
+const { trackingStage, JOB_SELECT, jobView, isAccepting, notify, notifyHr, newApplicationCode, STATUS_INFO, todayStr } = require('../services');
 
 const router = express.Router();
 router.use(sec.requireStudent);
@@ -330,6 +330,9 @@ function applicationRow(row) {
     applied_at: iso(row.applied_at),
     updated_at: iso(row.updated_at),
     status: row.current_status,
+    stage: trackingStage(row.current_status),
+    company_slug: row.company_slug || null,
+    company_logo: row.company_slug && row.company_logo_file ? `/api/companies/${row.company_slug}/logo` : null,
     candidate_message: row.candidate_message,
     next_step: row.next_step,
     interview_at: row.interview_at,
@@ -338,8 +341,8 @@ function applicationRow(row) {
 }
 
 const APP_SELECT = `
-  SELECT a.*, j.title AS job_title, j.company_name, c.name AS category_name
-  FROM applications a JOIN jobs j ON j.id = a.job_id JOIN categories c ON c.id = j.category_id`;
+  SELECT a.*, j.title AS job_title, j.company_name, c.name AS category_name, co.slug AS company_slug, co.logo_file AS company_logo_file
+  FROM applications a JOIN jobs j ON j.id = a.job_id JOIN categories c ON c.id = j.category_id LEFT JOIN companies co ON co.name = j.company_name`;
 
 router.get('/applications', (req, res) => {
   const p = profileOf(req);

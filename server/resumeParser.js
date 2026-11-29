@@ -31,9 +31,9 @@ async function extractText(type, buffer) {
   if (type === 'txt') {
     text = buffer.toString('utf8');
   } else if (type === 'pdf') {
-    const pdfParse = require('pdf-parse/lib/pdf-parse.js'); // avoids the package's debug entry point
-    const data = await pdfParse(buffer);
-    text = data.text || '';
+    // pdf-parse returned the text of an EARLIER file for later PDFs in the same process (checked on Node 24),
+    // which could attach one person's resume text to another. This reader opens every file independently.
+    text = await require('./modules/resumeTools/pdfText').pdfText(buffer);
   } else if (type === 'docx') {
     const mammoth = require('mammoth');
     const result = await mammoth.extractRawText({ buffer });

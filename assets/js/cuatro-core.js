@@ -130,10 +130,13 @@
     var next = CT.qs().get('next');
     var area = '/' + CT.area() + '-portal/';
     if (next && next.indexOf(area) === 0 && next.indexOf('//') === -1) return next;
+    // public pages that ask visitors to log in first (mock interview, saved questions...) bring them back afterwards
+    if (next && /^\/(mock-interview|interview-qa|resume-score|resume-samples|career-tools|companies|careers|company-details|job-details)\.html(\?[A-Za-z0-9=&%._-]*)?$/.test(next)) return next;
     return fallback;
   };
 
-  CT.on = function (name, fn) { pages[name] = fn; };
+  // several scripts may handle the same page (e.g. job-details); every handler runs, in the order the scripts load
+  CT.on = function (name, fn) { (pages[name] = pages[name] || []).push(fn); };
 
   /** Wraps a portal view: loads the session, sets sidebar details, handles 401 and errors. */
   CT.portalView = function (render) {
@@ -200,7 +203,7 @@
     ev.preventDefault();
     if (!CT.saved.loggedIn) {
       CT.toast('Please log in as a Job Seeker to save jobs.', true);
-      setTimeout(function () { location.href = '/student-portal/login'; }, 1300);
+      setTimeout(function () { location.href = '/student-portal/login?next=' + encodeURIComponent(location.pathname + location.search); }, 1300);
       return;
     }
     var id = Number(b.getAttribute('data-save-job')); var was = CT.saved.ids.has(id);
@@ -230,6 +233,6 @@
   document.addEventListener('DOMContentLoaded', function () {
     liftWhatsapp();
     var name = document.body.getAttribute('data-page');
-    if (name && pages[name]) pages[name]();
+    if (name && pages[name]) pages[name].forEach(function (fn) { try { fn(); } catch (err) { if (window.console) console.error(err); } });
   });
 })();

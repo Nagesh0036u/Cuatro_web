@@ -217,7 +217,7 @@ async function overflow(page) {
   console.log('Student sees update');
   await page.goto(`${BASE}/student-portal/application-details?id=${code}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('.cuatro-timeline');
-  check(await page.isVisible('.cuatro-badge:has-text("Interview Scheduled")'), 'student sees Interview Scheduled status');
+  check(await page.isVisible('.cuatro-badge:has-text("Shortlisted")') && (await page.textContent('.cuatro-box')).includes('Current step: Interview Scheduled'), 'student sees the Shortlisted stage and the Interview Scheduled status');
   check(await page.isVisible('text=Please join the interview on time.'), 'student sees candidate-visible message');
   await page.screenshot({ path: path.join(OUT, 'student-application-updated.png'), fullPage: true });
   await page.goto(`${BASE}/student-portal/notifications`, { waitUntil: 'networkidle' });

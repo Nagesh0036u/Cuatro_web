@@ -16,6 +16,7 @@
     "setup-email": "node scripts/setup-email.js",
     "setup-google": "node scripts/setup-google.js",
     "seed-demo": "node scripts/seed-demo.js",
+    "seed-resume-samples": "node scripts/seed-resume-samples.js",
     "build:site": "node tools/build-site.js",
     "test": "node --test --test-concurrency=1 tests/*.test.js",
     "test:e2e": "node tests/e2e/smoke.js"

@@ -178,3 +178,23 @@
   #rs-print-root .rs { width: 210mm; min-height: 296mm; transform: none !important; box-shadow: none !important; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* ---- section order panel (move up / down, drag, hide) ---- */
+.rb-order { padding: 16px 20px; border-bottom: 1px solid var(--cx-line, #D5DCEB); }
+.rb-order__head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.rb-ord__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rb-ord { display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 10px; border: 1px solid var(--cx-line, #D5DCEB); border-radius: 12px; cursor: grab; background: rgba(143, 163, 199, 0.06); }
+.rb-ord.is-drag { opacity: .45; }
+.rb-ord.is-over { border-color: var(--ostech-base, #E8743B); box-shadow: 0 0 0 2px rgba(232, 116, 59, .35); }
+.rb-ord.is-hidden .rb-ord__name { text-decoration: line-through; opacity: .7; }
+.rb-ord.is-hidden .rb-ord__name em { text-decoration: none; display: inline-block; font-style: normal; font-size: 12px; opacity: .85; }
+.rb-ord__grip { color: var(--ostech-text-gray, #8FA3C7); letter-spacing: -3px; font-size: 14px; user-select: none; }
+.rb-ord__name { flex: 1; min-width: 0; font-weight: 600; font-size: 14px; }
+.rb-ord .rb-icon, .rb-ord__reset { border-radius: 10px; }
+.rb-ord .rb-icon:focus-visible, .rb-ord__reset:focus-visible { outline: 2px solid var(--ostech-base, #E8743B); outline-offset: 2px; }
+.rb-ord__vis, .rb-ord__reset { width: auto !important; padding: 0 12px; height: 30px; font-weight: 600; }
+.rb-ord__reset { font-size: 12.5px; }
+@media (max-width: 480px) { .rb-ord { gap: 6px; padding: 6px; } .rb-ord__grip { display: none; } .rb-ord .rb-icon { width: 36px; height: 36px; } .rb-ord__vis { height: 36px; } }
+
+/* the editor form sits on the dark theme (it was a white panel with light text, which made labels unreadable) */
+.rb-form { background: var(--cx-card, linear-gradient(150deg, rgba(27, 40, 78, 0.78), rgba(15, 23, 48, 0.82))); border: 1px solid var(--cx-line, rgba(143, 163, 199, 0.2)); border-radius: 22px; overflow: hidden; }

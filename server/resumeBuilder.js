@@ -12,12 +12,25 @@ const TEMPLATES = [
 ];
 const FONTS = ['sans', 'serif', 'rounded'];
 const MAX_DOCS_PER_STUDENT = 10;
+// Sections the student can reorder or hide. Personal details and the target job (Targeted template) always keep their place.
+const SECTION_KEYS = ['summary', 'skills', 'experience', 'education', 'projects', 'certifications', 'achievements', 'languages'];
 
 const clean = (v) => String(v === null || v === undefined ? '' : v).replace(/\u0000/g, '').replace(/\r/g, '');
 const line = (v, max) => clean(v).replace(/\n+/g, ' ').trim().slice(0, max);
 const text = (v, max) => clean(v).trim().slice(0, max);
 const list = (v, n) => (Array.isArray(v) ? v.slice(0, n) : []);
 const obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
+/** A saved order is always a complete list of SECTION_KEYS (unknown names and duplicates dropped, missing ones appended). Empty = template default. */
+function sectionOrder(v) {
+  const seen = [];
+  list(v, 40).forEach((k) => { if (typeof k === 'string' && SECTION_KEYS.includes(k) && !seen.includes(k)) seen.push(k); });
+  return seen.length ? seen.concat(SECTION_KEYS.filter((k) => !seen.includes(k))) : [];
+}
+function hiddenSections(v) {
+  const out = [];
+  list(v, 40).forEach((k) => { if (typeof k === 'string' && SECTION_KEYS.includes(k) && !out.includes(k)) out.push(k); });
+  return out;
+}
 const color = (v, fallback) => (/^#[0-9a-fA-F]{6}$/.test(String(v || '')) ? String(v) : fallback);
 
 function sanitize(input) {
@@ -54,6 +67,8 @@ function sanitize(input) {
     achievements: text(d.achievements, 1500),
     languages: line(d.languages, 200),
     target: { jobTitle: line(t.jobTitle, 120), company: line(t.company, 120), keyQualifications: text(t.keyQualifications, 800) },
+    sectionOrder: sectionOrder(d.sectionOrder),
+    hiddenSections: hiddenSections(d.hiddenSections),
     settings: { accent: color(s.accent, '#E8743B'), font: FONTS.includes(s.font) ? s.font : 'sans' }
   };
   if (JSON.stringify(out).length > 60000) return null;
@@ -93,19 +108,29 @@ function toText(d) {
   if (p.headline) L.push(p.headline);
   L.push([p.email, p.phone, p.location, p.linkedin, p.github, p.website].filter(Boolean).join(' | '));
   const section = (title, rows) => { if (rows.length) { L.push('', title.toUpperCase(), ...rows); } };
-  section('Summary', d.summary ? [d.summary] : []);
-  if (d.target.jobTitle) section('Target role', [`${d.target.jobTitle}${d.target.company ? ' at ' + d.target.company : ''}`, ...bulletLines(d.target.keyQualifications).map((x) => `- ${x}`)]);
-  section('Skills', d.skills.filter((g) => g.items).map((g) => `${g.name ? g.name + ': ' : ''}${g.items}`));
-  section('Experience', d.experience.filter((x) => x.title || x.company).flatMap((x) => [
-    `${x.title}${x.company ? ', ' + x.company : ''}${x.location ? ', ' + x.location : ''} (${dates(x)})`, ...bulletLines(x.bullets).map((b) => `- ${b}`)]));
-  section('Education', d.education.filter((x) => x.degree || x.school).flatMap((x) => [
-    `${x.degree}${x.school ? ', ' + x.school : ''}${x.location ? ', ' + x.location : ''} (${dates(x)})${x.score ? ' - ' + x.score : ''}`, ...(x.details ? [x.details] : [])]));
-  section('Projects', d.projects.filter((x) => x.name).flatMap((x) => [
-    `${x.name}${x.tech ? ' (' + x.tech + ')' : ''}${x.link ? ' - ' + x.link : ''}`, ...(x.description ? [x.description] : [])]));
-  section('Certifications', d.certifications.filter((x) => x.name).map((x) => `${x.name}${x.issuer ? ', ' + x.issuer : ''}${x.year ? ' (' + x.year + ')' : ''}`));
-  section('Achievements', bulletLines(d.achievements).map((x) => `- ${x}`));
-  section('Languages', d.languages ? [d.languages] : []);
-  return L.join('\n').trim();
+  const parts = {
+    summary: ['Summary', d.summary ? [d.summary] : []],
+    skills: ['Skills', d.skills.filter((g) => g.items).map((g) => `${g.name ? g.name + ': ' : ''}${g.items}`)],
+    experience: ['Experience', d.experience.filter((x) => x.title || x.company).flatMap((x) => [
+      `${x.title}${x.company ? ', ' + x.company : ''}${x.location ? ', ' + x.location : ''} (${dates(x)})`, ...bulletLines(x.bullets).map((b) => `- ${b}`)])],
+    education: ['Education', d.education.filter((x) => x.degree || x.school).flatMap((x) => [
+      `${x.degree}${x.school ? ', ' + x.school : ''}${x.location ? ', ' + x.location : ''} (${dates(x)})${x.score ? ' - ' + x.score : ''}`, ...(x.details ? [x.details] : [])])],
+    projects: ['Projects', d.projects.filter((x) => x.name).flatMap((x) => [
+      `${x.name}${x.tech ? ' (' + x.tech + ')' : ''}${x.link ? ' - ' + x.link : ''}`, ...(x.description ? [x.description] : [])])],
+    certifications: ['Certifications', d.certifications.filter((x) => x.name).map((x) => `${x.name}${x.issuer ? ', ' + x.issuer : ''}${x.year ? ' (' + x.year + ')' : ''}`)],
+    achievements: ['Achievements', bulletLines(d.achievements).map((x) => `- ${x}`)],
+    languages: ['Languages', d.languages ? [d.languages] : []]
+  };
+  const target = d.target.jobTitle ? ['Target role', [`${d.target.jobTitle}${d.target.company ? ' at ' + d.target.company : ''}`, ...bulletLines(d.target.keyQualifications).map((x) => `- ${x}`)]] : null;
+  const custom = Array.isArray(d.sectionOrder) && d.sectionOrder.length > 0;
+  const hidden = new Set(d.hiddenSections || []);
+  // saved order wins; otherwise the original order (summary, target role, skills, experience, ...)
+  const order = custom ? d.sectionOrder : ['summary', '@target', 'skills', 'experience', 'education', 'projects', 'certifications', 'achievements', 'languages'];
+  if (custom && target) section(target[0], target[1]);
+  order.forEach((k) => {
+    if (k === '@target') { if (target) section(target[0], target[1]); return; }
+    if (!hidden.has(k) && parts[k]) section(parts[k][0], parts[k][1]);
+  });  return L.join('\n').trim();
 }
 
-module.exports = { TEMPLATES, FONTS, MAX_DOCS_PER_STUDENT, sanitize, defaultData, toText };
+module.exports = { TEMPLATES, FONTS, SECTION_KEYS, MAX_DOCS_PER_STUDENT, sanitize, defaultData, toText };

@@ -223,12 +223,23 @@
   CT.on('admin-company-edit', () => view(async (app) => {
     const m = await CT.api('GET', '/api/admin/companies/meta');
     const id = parseInt(CT.qs().get('id'), 10);
-    const c = id ? (await CT.api('GET', `/api/admin/companies/${id}`)).company : { status: 'published', company_type: 'Other', locations: [], nature_of_business: [], tags: [], categories: [], collections: [] };
+    let c = id ? (await CT.api('GET', `/api/admin/companies/${id}`)).company : { status: 'published', company_type: 'Other', locations: [], nature_of_business: [], tags: [], categories: [], collections: [] };
+    // coming from an approved employer registration: open the existing company, or start a draft filled in from the registration
+    const fromEmp = parseInt(CT.qs().get('from_employer'), 10);
+    let prefillNote = '';
+    if (!id && fromEmp) {
+      const reg = (await CT.api('GET', `/api/admin/employers/${fromEmp}`)).registration;
+      const found = (await CT.api('GET', '/api/admin/companies?q=' + encodeURIComponent(reg.company_name))).companies.find((x) => x.name.toLowerCase() === String(reg.company_name).toLowerCase());
+      if (found) { location.replace(`${P}/company-edit?id=${found.id}`); return; }
+      c = Object.assign({}, c, { status: 'draft', name: reg.company_name, website: reg.website, industry: reg.industry, company_size: reg.company_size, headquarters: reg.city, tagline: '', description: '' });
+      prefillNote = `<div class="cuatro-notice">Filled in from employer registration <strong>${e(reg.reference || '')}</strong>. Check the details, add a description and logo, then create the company. It starts as a draft so you can review it first.</div>`;
+    }
     const val = (k) => e(c[k] === null || c[k] === undefined ? '' : c[k]);
     const input = (k, label, type = 'text', col = 'cf-col-6', extra = '') => `<div class="cf-group ${col}"><label for="f-${k}">${label}</label><input id="f-${k}" name="${k}" type="${type}" value="${val(k)}" ${extra}><div class="cf-error" data-error-for="${k}"></div></div>`;
     const sel = (k, label, list, cur, placeholder, col = 'cf-col-6') => `<div class="cf-group ${col}"><label for="f-${k}">${label}</label><select id="f-${k}" name="${k}">${placeholder ? `<option value="">${placeholder}</option>` : ''}${list.map((x) => `<option${x === cur ? ' selected' : ''}>${e(x)}</option>`).join('')}</select><div class="cf-error" data-error-for="${k}"></div></div>`;
     const pills = (k, label, items, chosen) => `<div class="cf-group cf-col-12"><label>${label}</label><div class="cx-multi" data-multi="${k}">${items.map((it, i) => { const v = typeof it === 'string' ? it : it.slug; const t = typeof it === 'string' ? it : it.name; return `<label class="cx-pill" for="${k}-${i}"><input type="checkbox" id="${k}-${i}" value="${e(v)}"${chosen.includes(v) ? ' checked' : ''}><span>${e(t)}</span></label>`; }).join('')}</div><div class="cf-error" data-error-for="${k}"></div></div>`;
     app.innerHTML = `${title(id ? 'Edit Company' : 'Add Company', id ? `${e(c.name)} ${CT.badge(c.status)} ${c.is_demo ? '<span class="cuatro-badge cuatro-badge--demo">Demonstration record</span>' : ''}` : 'New companies are published straight away unless you choose Draft.')}
+      ${prefillNote}
       ${id ? `<div class="cuatro-box"><h3>Logo</h3><div class="cuatro-inline"><div id="logo-box">${c.logo ? `<img src="${e(c.logo)}" alt="Current logo" class="cx-clogo cx-clogo--big">` : '<span class="cx-logo cx-logo--big" aria-hidden="true">' + e(String(c.name).slice(0, 2).toUpperCase()) + '</span>'}</div>
         <div><input type="file" id="logo-file" accept=".png,.jpg,.jpeg,.webp" aria-label="Choose logo"> <button class="ostech-btn cuatro-btn-sm" type="button" id="logo-up">Upload logo</button> ${c.has_logo ? '<button class="cuatro-btn-link" type="button" id="logo-rm">Remove logo</button>' : ''}
         <p class="cuatro-muted">PNG, JPG or WebP, up to 1 MB. Square images look best.</p><div class="cf-error" id="logo-err"></div></div></div></div>` : ''}
