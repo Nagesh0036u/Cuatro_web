@@ -132,26 +132,16 @@
     const box = document.getElementById('google-box');
     if (!box) return;
     const msg = document.getElementById('google-msg');
-    const onCredential = (resp) => {
-      msg.textContent = 'Signing you in...'; msg.className = 'cx-google__msg';
-      CT.api('POST', '/api/auth/google', { credential: resp.credential }).then((res) => {
-        CT.setCsrf(res.csrfToken);
-        location.href = res.isNew ? P + '/complete-profile' : CT.safeNext(P + '/dashboard');
-      }).catch((err) => { msg.textContent = err.message; msg.className = 'cx-google__msg err'; });
-    };
-    CT.api('GET', '/api/auth/google-config').then((cfg) => {
-      if (!cfg.enabled) return;
-      const s = document.createElement('script');
-      s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.defer = true;
-      s.onload = () => {
-        if (!window.google || !window.google.accounts) return;
-        window.google.accounts.id.initialize({ client_id: cfg.clientId, callback: onCredential, auto_select: false, cancel_on_tap_outside: true });
-        box.hidden = false;
-        window.google.accounts.id.renderButton(document.getElementById('google-btn'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', logo_alignment: 'left', width: Math.min(400, Math.max(220, document.getElementById('google-btn').clientWidth || 340)) });
-        window.google.accounts.id.prompt(); // One Tap: offers the Google accounts available on this device
-      };
-      document.head.appendChild(s);
-    }).catch(() => { /* Google sign-in simply stays hidden */ });
+    CT.google.render(document.getElementById('google-btn'), {
+      onCredential: (credential) => {
+        msg.textContent = 'Signing you in...'; msg.className = 'cx-google__msg';
+        return CT.api('POST', '/api/auth/google', { credential }).then((res) => {
+          CT.setCsrf(res.csrfToken);
+          location.href = res.isNew ? P + '/complete-profile' : CT.safeNext(P + '/dashboard');
+        });
+      },
+      onError: (m) => { msg.textContent = m; msg.className = 'cx-google__msg err'; }
+    }).then((shown) => { if (shown) box.hidden = false; });
   }
 
   // Job Seeker page: Login / Sign Up tabs on one card

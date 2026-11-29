@@ -23,6 +23,28 @@
 .cx-em .cuatro-notice { border-radius: 14px; margin-bottom: 18px; font-size: 14.5px; line-height: 1.5; }
 .cx-em .cuatro-notice[hidden], .cx-em [hidden] { display: none; }
 
+/* mobile number verification (registration) and the sign-in code step */
+.cx-em-otp { margin: 0 0 14px; padding: 14px 14px 10px; border-radius: 16px; background: rgba(10, 15, 30, 0.45); border: 1px solid rgba(143, 163, 199, 0.2); }
+.cx-em-otp[hidden], .cx-em-vline[hidden] { display: none; }
+.cx-em-otp__msg { margin: 0 2px 10px; font-size: 14px; line-height: 1.5; color: #A9B8D6; overflow-wrap: anywhere; }
+.cx-em-otp .cx-field { margin-bottom: 6px; }
+.cx-em-otp__links { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 4px 2px 4px; }
+.cx-em-otp__links--split { justify-content: space-between; margin-top: 16px; }
+.cx-em-linkbtn { border: 0; background: none; padding: 4px 2px; font-size: 14px; font-weight: 700; color: #F0965F; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.cx-em-linkbtn:hover:not([disabled]) { color: #E8743B; }
+.cx-em-linkbtn[disabled] { color: #8FA3C7; text-decoration: none; cursor: not-allowed; }
+.cx-em-linkbtn:focus-visible, .cx-inline-btn:focus-visible { outline: 2px solid #F3EEE6; outline-offset: 2px; }
+.cx-em-vline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 2px 14px; font-size: 14px; color: #A9B8D6; }
+.cx-em-vbadge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 800; letter-spacing: 0.02em; background: rgba(60, 170, 110, 0.2); color: #9be3b9; white-space: nowrap; }
+.cx-input.is-verified { border-color: #4fc58a !important; }
+.cx-input input[readonly] { color: #cfd8ea; }
+.cx-em-phone-help { display: block; margin: -4px 2px 14px; font-size: 13px; color: #8FA3C7; }
+#em-otp-form .cx-input input { letter-spacing: 0.35em; font-size: 18px; font-weight: 700; }
+#em-otp-form .cx-input input::placeholder { letter-spacing: 0; font-size: 15px; font-weight: 400; }
+#phone-otp .cx-input input { letter-spacing: 0.25em; font-weight: 700; }
+#phone-otp .cx-input input::placeholder { letter-spacing: 0; font-weight: 400; }
+.cx-em .cf-status.err { color: #ff9d94; }
+
 /* status badges (CT.badge produces cuatro-badge--<slug>) */
 .cuatro-badge--pending, .cuatro-badge--pending-activation, .cuatro-badge--invited { background: rgba(143, 163, 199, 0.2); color: #cfd8ea; }
 .cuatro-badge--approved, .cuatro-badge--paid, .cuatro-badge--active { background: rgba(60, 170, 110, 0.2); color: #9be3b9; }
@@ -85,4 +107,8 @@
   .cx-em-toolbar, .cx-em-row2 { grid-template-columns: minmax(0, 1fr); }
   .cx-em-card--wide .cx-grid2 { grid-template-columns: minmax(0, 1fr); }
   .cx-em-actions .ostech-btn { flex: 1 1 100%; justify-content: center; }
+  .cx-row--phone .cx-input > .cx-ico { display: none; }
+  .cx-row--phone .cx-input input { min-width: 0; }
+  .cx-row--phone .cx-inline-btn, #phone-otp .cx-inline-btn { padding: 9px 10px; }
+  .cx-em-otp { padding: 12px 10px 8px; }
 }

@@ -4,6 +4,7 @@ const express = require('express');
 const db = require('../../db');
 const sec = require('../../security');
 const { Validator, wrap, HttpError, likeEscape } = require('../../util');
+const sms = require('../../sms');
 const L = require('./lib');
 
 const router = express.Router();
@@ -33,6 +34,7 @@ const regView = (r) => ({
   id: r.id, reference: L.refCode(r.id), work_email: r.work_email, company_name: r.company_name, website: r.website, website_domain: r.website_domain,
   industry: r.industry, company_size: r.company_size, city: r.city, recruiter_name: r.recruiter_name,
   designation: r.designation === 'Other' ? `Other: ${r.designation_other}` : r.designation, phone: `${r.country_code} ${r.phone}`,
+  phone_masked: sms.mask(L.regPhone(r)), phone_verified: !!r.phone_verified_at, phone_verified_at: iso(r.phone_verified_at),
   domain_mismatch: !!r.domain_mismatch, status: r.status, rejection_reason: r.rejection_reason, decided_at: iso(r.decided_at), created_at: iso(r.created_at)
 });
 const paymentView = (p) => ({ status: p.status, amount: p.amount, currency: p.currency, reference: p.reference, note: p.note, updated_by: p.updated_by_name, updated_at: iso(p.updated_at) });
@@ -64,11 +66,11 @@ router.get('/', wrap((req, res) => {
   if (tab === 'accounts') {
     const filter = ACCOUNT_STATUSES.includes(status) ? 'AND a.status = ?' : '';
     items = db.all(`SELECT a.id AS account_id, a.status AS account_status, a.last_login_at, a.created_at AS account_created, a.password_hash IS NOT NULL AS password_set,
-        r.id, r.company_name, r.work_email, r.recruiter_name, p.status AS payment_status,
+        r.id, r.company_name, r.work_email, r.recruiter_name, r.phone_verified_at IS NOT NULL AS phone_verified, p.status AS payment_status,
         EXISTS (SELECT 1 FROM employer_sessions s WHERE s.account_id = a.id AND s.expires_at > ? AND s.last_seen > ?) AS signed_in
       FROM employer_accounts a JOIN employer_registrations r ON r.id = a.registration_id JOIN employer_payments p ON p.registration_id = r.id
       WHERE 1 = 1 ${search} ${filter} ORDER BY a.created_at DESC, a.id DESC LIMIT 300`, now, idle, ...sp, ...(filter ? [status] : []))
-      .map((x) => ({ ...x, reference: L.refCode(x.id), password_set: !!x.password_set, signed_in: !!x.signed_in, last_login_at: iso(x.last_login_at), account_created: iso(x.account_created) }));
+      .map((x) => ({ ...x, reference: L.refCode(x.id), password_set: !!x.password_set, phone_verified: !!x.phone_verified, signed_in: !!x.signed_in, last_login_at: iso(x.last_login_at), account_created: iso(x.account_created) }));
   } else {
     const filter = PAYMENT_STATUSES.includes(status) ? 'AND p.status = ?' : '';
     items = db.all(`SELECT r.*, p.status AS payment_status, a.id AS account_id, a.status AS account_status

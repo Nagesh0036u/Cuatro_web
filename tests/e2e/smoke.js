@@ -89,6 +89,9 @@ async function overflow(page) {
 
   console.log('Careers');
   await page.goto(`${BASE}/careers.html`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.cx-prompt');
+  check((await page.$$eval('.cuatro-job', (c) => c.length)) === 0, 'no jobs until a filter is applied');
+  await page.selectOption('#postedWithin', '30');
   await page.waitForSelector('.cuatro-job');
   const chips = await page.$$eval('#category-chips .cuatro-chip', (c) => c.length);
   check(chips === 20, `19 category chips + All (${chips})`);
@@ -101,6 +104,8 @@ async function overflow(page) {
   await page.screenshot({ path: path.join(OUT, 'careers-filtered.png') });
   await page.click('#filter-reset');
   await page.waitForTimeout(600);
+  await page.selectOption('#postedWithin', '30');
+  await page.waitForSelector('.cuatro-job');
   await page.click('.cuatro-job a:has-text("View Details")');
   await page.waitForSelector('.cuatro-jobdetail');
   check(await page.isVisible('text=Demonstration listing'), 'demo label shown on job detail');
@@ -108,8 +113,10 @@ async function overflow(page) {
 
   console.log('Student journey');
   await page.click('a:has-text("Apply Now")');
+  await page.waitForSelector('.cx-am:not([hidden])');
+  await page.click('.cx-am__email');
   await page.waitForURL(/student-portal\/login/);
-  check(true, 'Apply Now redirects unauthenticated visitor to login');
+  check(true, 'Apply Now shows the Log in or sign up dialog, then the Job Seeker login page');
   await page.click('#tab-signup');
   check(/\/student-portal\/register/.test(page.url()) && await page.isVisible('#register-form'), 'Sign Up tab opens on the Job Seeker page');
   await page.waitForSelector('#register-form');

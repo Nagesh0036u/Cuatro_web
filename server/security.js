@@ -141,11 +141,27 @@ async function verifyPassword(pw, hash) { return bcrypt.compare(pw, hash); }
 // Pre-computed hash used to keep login timing similar when the e-mail does not exist.
 const DUMMY_HASH = bcrypt.hashSync('not-a-real-password', 10);
 
-function validatePassword(pw, { admin = false } = {}) {
+// Passwords that appear in every attacker's first guesses. Compared in lower case.
+const COMMON_PASSWORDS = new Set(['password', 'password1', 'password12', 'password123', 'password1234', 'password@123', 'passw0rd', 'p@ssw0rd', 'p@ssword1', 'pass1234', 'pass@123',
+  '12345678', '123456789', '1234567890', '12345678a', 'a1234567', 'abc12345', 'abcd1234', 'abcd@1234', 'qwerty12', 'qwerty123', 'qwerty@123', 'qwertyuiop', '1q2w3e4r', '1qaz2wsx',
+  'iloveyou1', 'welcome1', 'welcome12', 'welcome123', 'welcome@123', 'admin123', 'admin1234', 'admin@123', 'letmein1', 'letmein123', 'monkey123', 'dragon123', 'football1', 'baseball1',
+  'sunshine1', 'princess1', 'master123', 'login1234', 'changeme1', 'changeme123', 'test1234', 'test@1234', 'hello123', 'shadow123', 'trustno1', 'superman1', 'india123', 'india@123',
+  'cuatro123', 'cuatro@123', 'cuatrotech1', 'user1234', 'asdf1234', 'zxcvbnm1', 'google123', 'whatever1', 'freedom1', 'computer1', 'internet1', 'samsung123']);
+
+/**
+ * Rules: 8+ characters (10+ for administrators), a letter and a number, not on the list of very common passwords, at least four
+ * different characters, and not containing the person's e-mail name. context = { email } when known.
+ */
+function validatePassword(pw, { admin = false, email = '' } = {}) {
   const min = admin ? 10 : 8;
   if (typeof pw !== 'string' || pw.length < min) return `Password must be at least ${min} characters long.`;
   if (pw.length > 128) return 'Password is too long.';
   if (!/[A-Za-z]/.test(pw) || !/\d/.test(pw)) return 'Password must contain at least one letter and one number.';
+  if (new Set(pw).size < 4) return 'Password is too repetitive. Use a mix of different characters.';
+  const lower = pw.toLowerCase();
+  if (COMMON_PASSWORDS.has(lower)) return 'This password is too common. Choose something harder to guess.';
+  const local = String(email || '').split('@')[0].toLowerCase();
+  if (local.length >= 5 && lower.includes(local)) return 'Password must not contain your email name.';
   return null;
 }
 

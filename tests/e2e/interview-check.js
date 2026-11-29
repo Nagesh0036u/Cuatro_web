@@ -76,8 +76,9 @@ const GOOD = 'Encapsulation bundles data and the methods that work on it and hid
   await page.click('#iv-pager button[aria-label="Previous page"]'); await page.waitForTimeout(600);
   check(/Showing 11-20/.test(await page.textContent('#iv-count')), 'previous page');
   await page.click('.cx-iv-card [data-act=bookmark] >> nth=0');
-  await page.waitForURL(/student-portal\/login/, { timeout: 8000 });
-  check(true, 'bookmarking as a visitor sends them to log in');
+  await page.waitForSelector('.cx-am:not([hidden])', { timeout: 8000 });
+  check(/student-portal\/login\?next=/.test(await page.getAttribute('.cx-am__email', 'href')), 'bookmarking as a visitor opens the Log in or sign up dialog');
+  await page.keyboard.press('Escape');
   // visitor: mock interview prompts for login
   await page.goto(BASE + '/mock-interview.html', { waitUntil: 'networkidle' });
   await page.waitForSelector('.cx-iv-signin');

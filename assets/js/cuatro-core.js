@@ -202,8 +202,7 @@
     var b = ev.target.closest('[data-save-job]'); if (!b) return;
     ev.preventDefault();
     if (!CT.saved.loggedIn) {
-      CT.toast('Please log in as a Job Seeker to save jobs.', true);
-      setTimeout(function () { location.href = '/student-portal/login?next=' + encodeURIComponent(location.pathname + location.search); }, 1300);
+      CT.authModal.open({ role: 'jobseeker', next: location.pathname + location.search, reason: 'Log in or sign up to save jobs and apply.' });
       return;
     }
     var id = Number(b.getAttribute('data-save-job')); var was = CT.saved.ids.has(id);

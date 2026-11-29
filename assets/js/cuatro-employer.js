@@ -1,5 +1,14 @@
-/* Employer Portal: registration, sign-in, password links and the dashboard shell.
- * Access is decided by the server (cookie cx_emp, validated on every request); nothing here is trusted for security. */
+/* Employer Portal: registration (with mobile OTP), sign-in (password or Google, then SMS code), password links and the dashboard shell.
+ * Access is decided by the server (cookie cx_emp, validated on every request); nothing here is trusted for security.
+ *
+ * CONTRACT with other scripts (for example the site-wide sign-in dialog) for resuming the SMS step on the employer login page:
+ *   After a successful first step (POST /api/employer/login or /api/employer/google answered { step: 'otp', challenge, phone_masked, resend_after })
+ *   the caller stores, in sessionStorage under the key 'cx_emp_challenge', this JSON string:
+ *       { "challenge": "<raw token>", "phone_masked": "+91 98****3210", "resend_after": 60, "saved_at": <Date.now() in ms> }
+ *   and then opens  /employer-portal/login?step=otp .
+ *   When that page loads with ?step=otp and a stored challenge younger than 10 minutes, it shows the code step directly.
+ *   The key is removed once the code was verified, the sign-in was cancelled ("Use a different account"), or the challenge has expired.
+ *   This page writes the same key itself after its own first step, so a page refresh keeps the code step. */
 (function () {
   'use strict';
   var CT = window.CT;
@@ -56,6 +65,87 @@
     return api('POST', '/api/employer/logout', {}).catch(function () { /* the cookie is cleared by the server when possible */ }).then(function () { location.href = LOGIN; });
   }
 
+  /* ------------------------------------------------------------------ mobile number OTP (registration form) */
+  function setErr(form, name, msg) {
+    var h = form.querySelector('[data-error-for="' + name + '"]'); if (h) h.textContent = msg || '';
+    var inp = form.querySelector('[name="' + name + '"]'); if (inp && inp.classList) inp.classList.toggle('is-invalid', !!msg);
+  }
+  function mobileOtp(form) {
+    var send = $('#phone-send'); var verify = $('#phone-verify'); var resend = $('#phone-resend'); var row = $('#phone-otp');
+    var msg = $('#phone-otp-msg'); var code = $('#f-phone_code'); var okLine = $('#phone-verified');
+    var s = { proof: null, sentKey: null, masked: '', timer: null, left: 0 };
+    var cur = function () { return { cc: form.country_code.value, phone: form.phone.value.trim() }; };
+    var keyOf = function (c) { return c.cc + '|' + c.phone.replace(/[\s\-().]/g, ''); };
+    function stopTimer() { if (s.timer) { clearInterval(s.timer); s.timer = null; } }
+    function paintResend() {
+      resend.disabled = s.left > 0;
+      resend.textContent = s.left > 0 ? 'Resend code in ' + s.left + 's' : 'Resend code';
+    }
+    function countdown(sec) {
+      stopTimer(); s.left = Math.max(0, Number(sec) || 0); paintResend();
+      if (!s.left) return;
+      s.timer = setInterval(function () { s.left -= 1; paintResend(); if (s.left <= 0) stopTimer(); }, 1000);
+    }
+    function lock(on) {
+      form.phone.readOnly = on; form.country_code.disabled = on;
+      form.phone.closest('.cx-input').classList.toggle('is-verified', on);
+    }
+    function reset() { // back to "not verified": the number or country code changed, or the server asked for a new verification
+      stopTimer(); s.proof = null; s.sentKey = null; s.verifiedKey = null; s.cc = null; s.phone = null; s.left = 0;
+      lock(false); row.hidden = true; okLine.hidden = true; code.value = ''; msg.textContent = '';
+      send.hidden = false; send.disabled = false; send.querySelector('span').textContent = 'Send OTP';
+    }
+    function sending(on) { send.disabled = on; send.querySelector('span').textContent = on ? 'Sending...' : (s.sentKey ? 'Resend' : 'Send OTP'); }
+    function fail(name, err) { setErr(form, name, err.fields && (err.fields.code || err.fields.phone) ? (err.fields.code || err.fields.phone) : err.message); }
+    function doSend() {
+      var c = cur();
+      setErr(form, 'phone', ''); setErr(form, 'phone_code', '');
+      if (!c.phone) { setErr(form, 'phone', 'Enter your mobile number first.'); form.phone.focus(); return Promise.resolve(); }
+      sending(true);
+      return api('POST', '/api/employer/register/send-otp', { country_code: c.cc, phone: c.phone }).then(function (r) {
+        s.sentKey = keyOf(c); s.masked = r.phone_masked;
+        row.hidden = false; msg.textContent = r.message || ('Code sent to ' + r.phone_masked + '.');
+        code.value = ''; code.focus(); countdown(r.resend_after);
+        sending(false);
+      }).catch(function (err) {
+        sending(false); fail('phone', err);
+        if (err.status === 429) { var m = /(\d+) seconds/.exec(err.message); if (m) countdown(Number(m[1])); }
+      });
+    }
+    send.addEventListener('click', function () { if (s.left > 0 && row.hidden === false) return; doSend(); });
+    resend.addEventListener('click', function () { if (!resend.disabled) doSend(); });
+    function doVerify() {
+      var c = cur(); var v = code.value.replace(/\s+/g, '');
+      setErr(form, 'phone_code', '');
+      if (!/^\d{6}$/.test(v)) { setErr(form, 'phone_code', 'Enter the 6-digit code from the text message.'); code.focus(); return; }
+      verify.disabled = true;
+      api('POST', '/api/employer/register/verify-otp', { country_code: c.cc, phone: c.phone, code: v }).then(function (r) {
+        s.proof = r.proof; s.verifiedKey = keyOf(c); stopTimer();
+        s.cc = c.cc; s.phone = c.phone;
+        lock(true); row.hidden = true; send.hidden = true;
+        $('#phone-verified-text').textContent = r.phone_masked || '';
+        okLine.hidden = false; setErr(form, 'phone', '');
+      }).catch(function (err) {
+        fail('phone_code', err);
+        if (err.status === 429 && /Too many wrong/i.test(err.message)) { code.value = ''; }
+        code.focus();
+      }).then(function () { verify.disabled = false; });
+    }
+    verify.addEventListener('click', doVerify);
+    code.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); doVerify(); } });
+    code.addEventListener('input', function () { code.value = code.value.replace(/\D/g, '').slice(0, 6); setErr(form, 'phone_code', ''); });
+    // editing the number (or the country code) cancels the verification: the code and the proof belong to one exact number
+    var changed = function () {
+      var k = keyOf(cur());
+      if ((s.proof && k !== s.verifiedKey) || (s.sentKey && k !== s.sentKey)) reset();
+      if (!s.proof) { var any = form.phone.value.trim(); send.disabled = !any; }
+    };
+    form.phone.addEventListener('input', changed); form.phone.addEventListener('change', changed); form.country_code.addEventListener('change', changed);
+    $('#phone-change').addEventListener('click', function () { reset(); form.phone.focus(); });
+    send.disabled = true;
+    return { proof: function () { return s.proof; }, state: function () { return { cc: s.cc || cur().cc, phone: s.phone || cur().phone }; }, reset: reset };
+  }
+
   /* ------------------------------------------------------------------ registration */
   CT.on('employer-register', function () {
     var form = $('#em-register-form');
@@ -85,9 +175,18 @@
       $('#other-wrap').hidden = !other;
       if (other) form.designation_other.focus(); else form.designation_other.value = '';
     });
+    var phoneOtp = mobileOtp(form);
     bind(form, function (v) {
-      if (!v.consent) { var er = new Error('Please correct the highlighted fields.'); er.fields = { consent: 'Please confirm that you agree before submitting.' }; throw er; }
-      return api('POST', '/api/employer/register', v);
+      var fields = {};
+      if (!phoneOtp.proof()) fields.phone = 'Verify your mobile number with the code we text you before submitting.';
+      if (!v.consent) fields.consent = 'Please confirm that you agree before submitting.';
+      if (Object.keys(fields).length) { var er = new Error('Please correct the highlighted fields.'); er.fields = fields; throw er; }
+      var body = {}; Object.keys(v).forEach(function (k) { if (k !== 'phone_code') body[k] = v[k]; });
+      body.country_code = phoneOtp.state().cc; body.phone = phoneOtp.state().phone; body.phone_proof = phoneOtp.proof();
+      return api('POST', '/api/employer/register', body).catch(function (err) {
+        if (err.fields && err.fields.phone && (err.status === 422 || err.status === 409)) phoneOtp.reset();
+        throw err;
+      });
     }, function (r) {
       $('#em-form-wrap').hidden = true;
       $('#em-title').textContent = 'Thank You'; $('#em-sub').textContent = 'We will review your registration shortly.';
@@ -104,17 +203,110 @@
     eyes();
     if (CT.qs().get('ended') === '1') $('#em-ended').hidden = false;
     var box = $('#em-elsewhere');
+    var KEY = 'cx_emp_challenge'; var LIFE_MS = 10 * 60000;
+    var stepPw = $('#em-step-password'); var stepOtp = $('#em-step-otp'); var otpForm = $('#em-otp-form');
+    var resend = $('#otp-resend'); var gbox = $('#google-box'); var gmsg = $('#google-msg');
+    var ch = null; var timer = null; var left = 0; var googleShown = false;
+    var store = {
+      get: function () { try { var o = JSON.parse(sessionStorage.getItem(KEY) || 'null'); return o && typeof o.challenge === 'string' ? o : null; } catch (_) { return null; } },
+      put: function (info) { try { sessionStorage.setItem(KEY, JSON.stringify({ challenge: info.challenge, phone_masked: info.phone_masked, resend_after: info.resend_after, saved_at: Date.now() })); } catch (_) { /* private mode */ } },
+      clear: function () { try { sessionStorage.removeItem(KEY); } catch (_) { /* ignore */ } }
+    };
+    var showElsewhere = function (err) {
+      var when = err.data && err.data.lastActive ? ' Last activity on that device: ' + CT.fmtDate(err.data.lastActive, true) + '.' : '';
+      box.className = 'cuatro-notice'; box.textContent = err.message + when; box.hidden = false;
+    };
+    function paintResend() { resend.disabled = left > 0; resend.textContent = left > 0 ? 'Resend code in ' + left + 's' : 'Resend code'; }
+    function countdown(sec) {
+      if (timer) clearInterval(timer);
+      left = Math.max(0, Math.round(Number(sec) || 0)); paintResend();
+      if (left) timer = setInterval(function () { left -= 1; paintResend(); if (left <= 0) { clearInterval(timer); timer = null; } }, 1000);
+    }
+    function showOtp(info, remaining) {
+      ch = info.challenge; box.hidden = true;
+      stepPw.hidden = true; stepOtp.hidden = false;
+      $('#em-title').textContent = 'Verify It\u2019s You'; $('#em-sub').textContent = 'One more step to protect your account';
+      $('#otp-lead').innerHTML = 'We sent a 6-digit code to <strong>' + e(info.phone_masked || 'your registered mobile number') + '</strong>.';
+      otpForm.code.value = ''; CT.clearErrors(otpForm);
+      countdown(remaining === undefined ? info.resend_after : remaining);
+      otpForm.code.focus();
+    }
+    function showPassword(keepEmail) {
+      ch = null; store.clear(); if (timer) { clearInterval(timer); timer = null; }
+      stepOtp.hidden = true; stepPw.hidden = false;
+      $('#em-title').textContent = 'Employer Login'; $('#em-sub').textContent = 'Sign in to your Employer Portal account';
+      var f = $('#em-login-form'); if (!keepEmail) f.email.value = ''; f.password.value = '';
+      if (googleShown && window.CT.google) CT.google.rearm();
+      f.email.focus();
+    }
+    var firstStep = function (r) {
+      if (r.step === 'otp') { store.put(r); showOtp(r); return; }
+      location.href = r.redirect || '/employer-portal/dashboard';
+    };
+
     bind($('#em-login-form'), function (v) {
       box.hidden = true;
       return api('POST', '/api/employer/login', { email: v.email, password: v.password }).catch(function (err) {
-        if (err.status === 409) {
-          var when = err.data && err.data.lastActive ? ' Last activity on that device: ' + CT.fmtDate(err.data.lastActive, true) + '.' : '';
-          box.textContent = err.message + when; box.hidden = false;
+        if (err.status === 409 && err.data && err.data.code === 'ACTIVE_ELSEWHERE') {
+          showElsewhere(err);
           err.message = 'Sign-in refused: this account is active on another device.';
         }
         throw err;
       });
-    }, function (r) { location.href = r.redirect || '/employer-portal/dashboard'; });
+    }, firstStep);
+
+    bind(otpForm, function (v) {
+      box.hidden = true;
+      var code = String(v.code || '').replace(/\s+/g, '');
+      if (!/^\d{6}$/.test(code)) { var er = new Error('Enter the 6-digit code.'); er.fields = { code: 'Enter the 6-digit code from the text message.' }; throw er; }
+      return api('POST', '/api/employer/login/verify', { challenge: ch, code: code }).catch(function (err) {
+        if (err.fields && err.fields.code === 'CHALLENGE_EXPIRED') { var m = err.message; showPassword(true); box.className = 'cuatro-notice cuatro-notice--err'; box.textContent = m; box.hidden = false; err.fields = {}; err.silent = true; }
+        else if (err.status === 409 && err.data && err.data.code === 'ACTIVE_ELSEWHERE') { showPassword(true); showElsewhere(err); err.silent = true; }
+        else if (err.status === 429 || err.status === 403) { if (err.status === 429 && /Too many failed/.test(err.message)) { showPassword(true); } }
+        throw err;
+      });
+    }, function (r) { store.clear(); location.href = r.redirect || '/employer-portal/dashboard'; });
+
+    resend.addEventListener('click', function () {
+      if (resend.disabled || !ch) return;
+      resend.disabled = true;
+      var st = otpForm.querySelector('.cf-status'); st.textContent = ''; st.className = 'cf-status';
+      api('POST', '/api/employer/login/resend', { challenge: ch }).then(function (r) {
+        var old = store.get(); if (old) store.put({ challenge: ch, phone_masked: r.phone_masked, resend_after: r.resend_after });
+        st.textContent = r.message || 'A new code was sent.'; st.className = 'cf-status ok';
+        countdown(r.resend_after); otpForm.code.focus();
+      }).catch(function (err) {
+        if (err.status === 400 || err.status === 409) { var m = err.message; var ae = err.status === 409; showPassword(true); if (ae) showElsewhere(err); else { box.className = 'cuatro-notice cuatro-notice--err'; box.textContent = m; box.hidden = false; } return; }
+        st.textContent = err.message; st.className = 'cf-status err';
+        var mm = /(\d+) seconds/.exec(err.message); countdown(mm ? Number(mm[1]) : 0);
+      });
+    });
+    $('#otp-back').addEventListener('click', function () { showPassword(false); });
+
+    // "Continue with Google" (existing employer accounts only; the server never creates an account from Google)
+    if (CT.google && gbox) {
+      CT.google.render($('#google-btn'), {
+        width: Math.max(240, Math.min(400, ($('#em-card').clientWidth || 360) - 80)),
+        onCredential: function (credential) {
+          gmsg.textContent = 'Signing you in...'; gmsg.className = 'cx-google__msg'; box.hidden = true;
+          return api('POST', '/api/employer/google', { credential: credential }).then(function (r) { gmsg.textContent = ''; firstStep(r); }, function (err) {
+            if (err.status === 409 && err.data && err.data.code === 'ACTIVE_ELSEWHERE') { showElsewhere(err); err.message = 'Sign-in refused: this account is active on another device.'; }
+            throw err;
+          });
+        },
+        onError: function (m) { gmsg.textContent = m; gmsg.className = 'cx-google__msg err'; }
+      }).then(function (shown) { googleShown = !!shown; gbox.hidden = !shown; });
+    }
+
+    // resume the code step (sign-in dialog hand-over, or a page refresh)
+    if (CT.qs().get('step') === 'otp') {
+      var saved = store.get();
+      var at = saved && Number(typeof saved.saved_at === 'string' ? Date.parse(saved.saved_at) : saved.saved_at);
+      if (saved && at && Date.now() - at < LIFE_MS && Date.now() >= at - 60000) {
+        var elapsed = Math.max(0, Math.round((Date.now() - at) / 1000));
+        showOtp(saved, Math.max(0, (Number(saved.resend_after) || 60) - elapsed));
+      } else { store.clear(); }
+    }
   });
 
   /* ------------------------------------------------------------------ forgot password */

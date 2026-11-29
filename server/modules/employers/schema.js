@@ -114,7 +114,31 @@ CREATE TABLE IF NOT EXISTS employer_sessions (
   user_agent TEXT
 );
 `;
+/** Second step of employer sign-in: a challenge created after the password (or Google) step, completed with the SMS code. */
+const SQL_2 = `
+CREATE TABLE IF NOT EXISTS employer_login_challenges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_id INTEGER NOT NULL REFERENCES employer_accounts(id) ON DELETE CASCADE,
+  challenge_hash TEXT NOT NULL UNIQUE,   -- HMAC of the random token; the token itself is never stored
+  method TEXT NOT NULL CHECK (method IN ('password','google')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  ip TEXT,
+  consumed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_emp_login_chal_account ON employer_login_challenges(account_id, id);
+`;
+
 module.exports = (conn) => {
   conn.exec(SQL);
-  conn.prepare('INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)').run('employers_001_init');
+  // phone verification columns (existing rows stay NULL = registered before phone verification existed)
+  const have = new Set(conn.prepare('PRAGMA table_info(employer_registrations)').all().map((c) => c.name));
+  if (!have.has('phone_e164')) conn.exec('ALTER TABLE employer_registrations ADD COLUMN phone_e164 TEXT');
+  if (!have.has('phone_verified_at')) conn.exec('ALTER TABLE employer_registrations ADD COLUMN phone_verified_at TEXT');
+  conn.exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_emp_reg_phone_open ON employer_registrations(phone_e164) WHERE status <> 'Rejected' AND phone_e164 IS NOT NULL");
+  conn.exec(SQL_2);
+  const mark = conn.prepare('INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)');
+  mark.run('employers_001_init');
+  mark.run('employers_002_phone_otp');
 };

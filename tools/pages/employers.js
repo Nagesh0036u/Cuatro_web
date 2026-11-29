@@ -87,8 +87,19 @@ ${body}`,
                         <div class="cx-em-warn" id="domain-warn" role="status" aria-live="polite" hidden>The email domain does not match your website domain. You can still continue; our team may ask for extra verification.</div>
                         <div class="cx-row cx-row--phone">
                             <div class="cf-group cx-field"><label class="cx-sr" for="f-country_code">Country code</label><div class="cx-input cx-input--select"><select id="f-country_code" name="country_code">${COUNTRY_CODES.map((x) => `<option value="${x.code}">${x.label}</option>`).join('')}</select></div></div>
-                            ${input({ id: 'f-phone', name: 'phone', type: 'tel', label: 'Direct phone number', ico: 'phone', autocomplete: 'tel-national' })}
+                            ${input({ id: 'f-phone', name: 'phone', type: 'tel', label: 'Direct mobile number', ico: 'phone', autocomplete: 'tel-national', attrs: 'inputmode="tel" maxlength="20"', after: '<button type="button" class="cx-inline-btn" id="phone-send"><span>Send OTP</span></button>' })}
                         </div>
+                        <div class="cx-em-otp" id="phone-otp" hidden>
+                            <p class="cx-em-otp__msg" id="phone-otp-msg" role="status" aria-live="polite"></p>
+                            <div class="cf-group cx-field" id="phone-code-group">
+                                <label class="cx-sr" for="f-phone_code">6-digit code from the text message</label>
+                                <div class="cx-input">${icon('lock')}<input id="f-phone_code" name="phone_code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit code"><button type="button" class="cx-inline-btn" id="phone-verify"><span>Verify</span></button></div>
+                                <div class="cf-error" data-error-for="phone_code"></div>
+                            </div>
+                            <div class="cx-em-otp__links"><button type="button" class="cx-em-linkbtn" id="phone-resend" disabled>Resend code</button></div>
+                        </div>
+                        <p class="cx-em-vline" id="phone-verified" role="status" hidden><span class="cx-em-vbadge">Verified</span> <span id="phone-verified-text"></span> <button type="button" class="cx-em-linkbtn" id="phone-change">Change number</button></p>
+                        <small class="cf-help cx-em-phone-help">We text a 6-digit code to this number to confirm it is yours. Standard message rates may apply.</small>
                         <label class="cf-check cx-check"><input type="checkbox" name="consent" required> <span>I confirm the details are correct and I agree that ${company.name} may store and process them to review my registration and contact me.</span></label>
                         <div class="cf-error" data-error-for="consent"></div>
                         <div class="cf-status" role="status" aria-live="polite"></div>
@@ -115,6 +126,12 @@ ${body}`,
       id: 'em-card', title: 'Employer Login', sub: 'Sign in to your Employer Portal account',
       inner: `                    <div class="cuatro-notice cuatro-notice--err" id="em-ended" role="status" hidden>Your session has ended. Please sign in again.</div>
                     <div class="cuatro-notice" id="em-elsewhere" role="alert" hidden></div>
+                    <div id="em-step-password">
+                    <div class="cx-google" id="google-box" hidden>
+                        <div id="google-btn" class="cx-google__btn"></div>
+                        <p class="cx-google__msg" id="google-msg" role="status" aria-live="polite"></p>
+                        <div class="cx-or"><span>or sign in with email</span></div>
+                    </div>
                     <form class="cuatro-form cx-form" id="em-login-form" novalidate>
                         ${input({ id: 'l-email', name: 'email', type: 'email', label: 'Work email', ico: 'mail', autocomplete: 'username' })}
                         ${input({ id: 'l-password', name: 'password', type: 'password', label: 'Password', ico: 'lock', autocomplete: 'current-password', after: eye })}
@@ -122,6 +139,20 @@ ${body}`,
                         <div class="cf-status" role="status" aria-live="polite"></div>
                         <button type="submit" class="ostech-btn cx-submit"><span>Sign In</span></button>
                     </form>
+                    </div>
+                    <div id="em-step-otp" hidden>
+                    <p class="cx-em-who" id="otp-lead" role="status" aria-live="polite"></p>
+                    <form class="cuatro-form cx-form" id="em-otp-form" novalidate>
+                        <div class="cf-group cx-field">
+                            <label class="cx-sr" for="l-code">6-digit sign-in code</label>
+                            <div class="cx-input">${icon('lock')}<input id="l-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit code" required></div>
+                            <div class="cf-error" data-error-for="code"></div>
+                        </div>
+                        <div class="cf-status" role="status" aria-live="polite"></div>
+                        <button type="submit" class="ostech-btn cx-submit"><span>Verify and Sign In</span></button>
+                        <div class="cx-em-otp__links cx-em-otp__links--split"><button type="button" class="cx-em-linkbtn" id="otp-resend" disabled>Resend code</button><button type="button" class="cx-em-linkbtn" id="otp-back">Use a different account</button></div>
+                    </form>
+                    </div>
                     <p class="cx-auth__switch">New employer? <a href="/employer-portal/register" class="cx-link">Register your company</a></p>
                     <p class="cx-auth__note">Accounts are created by our team after a registration is approved. You will receive an email invitation.</p>`
     })

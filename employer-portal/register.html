@@ -100,7 +100,8 @@
                                 <a href="/careers.html">Careers at Cuatro</a>
                                 <ul class="sub-menu">
                                     <li><a href="/careers.html">Open Positions</a></li>
-                                    <li><a href="/student-portal/login">Job Seeker</a></li>
+                                    <li><a href="/student-portal/login" data-auth="jobseeker">Job Seeker</a></li>
+                                    <li><a href="/employer-portal/login" data-auth="employer">For Employers</a></li>
                                 </ul>
                             </li>
                             <li><a href="/faq.html">FAQ</a></li>
@@ -204,11 +205,22 @@
                         <div class="cx-row cx-row--phone">
                             <div class="cf-group cx-field"><label class="cx-sr" for="f-country_code">Country code</label><div class="cx-input cx-input--select"><select id="f-country_code" name="country_code"><option value="+91">IN (+91)</option><option value="+1">US (+1)</option><option value="+44">UK (+44)</option><option value="+971">AE (+971)</option><option value="+966">SA (+966)</option><option value="+974">QA (+974)</option><option value="+965">KW (+965)</option><option value="+968">OM (+968)</option><option value="+973">BH (+973)</option><option value="+65">SG (+65)</option><option value="+60">MY (+60)</option><option value="+61">AU (+61)</option><option value="+64">NZ (+64)</option><option value="+49">DE (+49)</option><option value="+33">FR (+33)</option><option value="+31">NL (+31)</option><option value="+353">IE (+353)</option><option value="+977">NP (+977)</option><option value="+94">LK (+94)</option><option value="+880">BD (+880)</option></select></div></div>
                             <div class="cf-group cx-field">
-                                <label class="cx-sr" for="f-phone">Direct phone number</label>
-                                <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.6 3h3l1.5 4.5-2.2 1.4a11 11 0 0 0 6.2 6.2l1.4-2.2L21 14.4v3A2.6 2.6 0 0 1 18.4 20 15.4 15.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg><input id="f-phone" name="phone" type="tel" placeholder="Direct phone number" required autocomplete="tel-national" ></div>
+                                <label class="cx-sr" for="f-phone">Direct mobile number</label>
+                                <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.6 3h3l1.5 4.5-2.2 1.4a11 11 0 0 0 6.2 6.2l1.4-2.2L21 14.4v3A2.6 2.6 0 0 1 18.4 20 15.4 15.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg><input id="f-phone" name="phone" type="tel" placeholder="Direct mobile number" required autocomplete="tel-national" inputmode="tel" maxlength="20"><button type="button" class="cx-inline-btn" id="phone-send"><span>Send OTP</span></button></div>
                                 <div class="cf-error" data-error-for="phone"></div>
                             </div>
                         </div>
+                        <div class="cx-em-otp" id="phone-otp" hidden>
+                            <p class="cx-em-otp__msg" id="phone-otp-msg" role="status" aria-live="polite"></p>
+                            <div class="cf-group cx-field" id="phone-code-group">
+                                <label class="cx-sr" for="f-phone_code">6-digit code from the text message</label>
+                                <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><input id="f-phone_code" name="phone_code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="6-digit code"><button type="button" class="cx-inline-btn" id="phone-verify"><span>Verify</span></button></div>
+                                <div class="cf-error" data-error-for="phone_code"></div>
+                            </div>
+                            <div class="cx-em-otp__links"><button type="button" class="cx-em-linkbtn" id="phone-resend" disabled>Resend code</button></div>
+                        </div>
+                        <p class="cx-em-vline" id="phone-verified" role="status" hidden><span class="cx-em-vbadge">Verified</span> <span id="phone-verified-text"></span> <button type="button" class="cx-em-linkbtn" id="phone-change">Change number</button></p>
+                        <small class="cf-help cx-em-phone-help">We text a 6-digit code to this number to confirm it is yours. Standard message rates may apply.</small>
                         <label class="cf-check cx-check"><input type="checkbox" name="consent" required> <span>I confirm the details are correct and I agree that Cuatro Tech Solutions may store and process them to review my registration and contact me.</span></label>
                         <div class="cf-error" data-error-for="consent"></div>
                         <div class="cf-status" role="status" aria-live="polite"></div>
@@ -259,9 +271,9 @@
                                     <li class="footer-widget__links__item"><a href="/about.html">About Us</a></li>
                                     <li class="footer-widget__links__item"><a href="/companies.html">Companies</a></li>
                                     <li class="footer-widget__links__item"><a href="/career-tools.html">Career Tools</a></li>
-                                    <li class="footer-widget__links__item"><a href="/employer-portal/login">For Employers</a></li>
+                                    <li class="footer-widget__links__item"><a href="/employer-portal/login" data-auth="employer">For Employers</a></li>
                                     <li class="footer-widget__links__item"><a href="/careers.html">Careers at Cuatro</a></li>
-                                    <li class="footer-widget__links__item"><a href="/student-portal/login">Job Seeker</a></li>
+                                    <li class="footer-widget__links__item"><a href="/student-portal/login" data-auth="jobseeker">Job Seeker</a></li>
                                     <li class="footer-widget__links__item"><a href="/faq.html">FAQ</a></li>
                                     <li class="footer-widget__links__item"><a href="/contact.html">Contact</a></li>
                                 </ul>
@@ -411,6 +423,8 @@
     <script src="/assets/js/ostech.js"></script>
     <!-- Cuatro js -->
     <script src="/assets/js/cuatro-core.js"></script>
+    <script src="/assets/js/cuatro-google.js"></script>
+    <script src="/assets/js/cuatro-authmodal.js"></script>
     <script src="/assets/js/cuatro-employer.js"></script>
 </body>
 

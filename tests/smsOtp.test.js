@@ -206,3 +206,25 @@ describe('Google replay protection (nonce)', () => {
     }
   });
 });
+
+describe('password rules', () => {
+  const { validatePassword } = require('../server/security');
+  test('common, repetitive and personal passwords are refused; good ones are accepted', () => {
+    for (const bad of ['Password123', 'password1', 'Welcome@123', 'Qwerty123', 'Admin@123', 'aaaa1111', 'short1', '12345678', 'onlyletters', 'x'.repeat(130) + '1']) assert.ok(validatePassword(bad), `refuse ${bad.slice(0, 20)}`);
+    assert.match(validatePassword('priyasharma2026', { email: 'priyasharma@gmail.com' }), /email name/);
+    assert.equal(validatePassword('Tulip-Garden-47', { email: 'priyasharma@gmail.com' }), null);
+    assert.equal(validatePassword('Student123'), null);
+    assert.ok(validatePassword('Tulip47', { admin: true }), 'administrators need 10 characters');
+    assert.equal(validatePassword('Tulip-Garden-47', { admin: true }), null);
+  });
+  test('registration enforces them on the server', async () => {
+    const { Client } = require('./helpers');
+    const sendCode = async (email) => { const c = new Client(ctx.base); await c.init(); await c.post('/api/auth/student/register/send-code', { email }); return c; };
+    const c = await sendCode('rules.person@test.local');
+    const body = { full_name: 'Rules Person', email: 'rules.person@test.local', contact_number: '9876543210', graduation_year: 2025, verify_token: 'x'.repeat(40) };
+    for (const pw of ['Password123', 'rules.person123']) {
+      const r = await c.post('/api/auth/student/register', { ...body, password: pw, confirm_password: pw });
+      assert.equal(r.status, 422, pw); assert.ok(r.json.fields.password, pw);
+    }
+  });
+});

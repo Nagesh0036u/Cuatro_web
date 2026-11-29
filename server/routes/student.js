@@ -160,7 +160,7 @@ router.post('/change-password', wrap(async (req, res) => {
   if (!(await sec.verifyPassword(String(cur || ''), user.password_hash))) {
     throw new HttpError(422, 'Current password is incorrect.', { current_password: 'Current password is incorrect.' });
   }
-  const err = sec.validatePassword(pw);
+  const err = sec.validatePassword(pw, { email: req.user.email });
   if (err) throw new HttpError(422, err, { new_password: err });
   if (pw !== conf) throw new HttpError(422, 'Passwords do not match.', { confirm_password: 'Passwords do not match.' });
   const hash = await sec.hashPassword(pw);

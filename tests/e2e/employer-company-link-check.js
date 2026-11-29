@@ -3,6 +3,7 @@
 const fs = require('fs');
 const { chromium } = require('playwright-core');
 const BASE = process.argv[2] || 'http://localhost:3125';
+const LOG = process.argv[3];
 const problems = [];
 const check = (c, m) => { console.log((c ? '  ok  ' : '  FAIL ') + m); if (!c) problems.push(m); };
 (async () => {
@@ -12,7 +13,18 @@ const check = (c, m) => { console.log((c ? '  ok  ' : '  FAIL ') + m); if (!c) p
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
   const n = Date.now() % 100000; const name = `Linked Co ${n} Pvt Ltd`;
   await page.goto(BASE + '/employer-portal/register', { waitUntil: 'networkidle' });
-  const reg = await page.evaluate((b) => CT.api('POST', '/api/employer/register', b).then((r) => 'ok', (e) => e.message), { work_email: `hr@linkedco${n}.com`, company_name: name, website: `https://www.linkedco${n}.com`, industry: 'Fintech', company_size: '51-200', city: 'Pune', recruiter_name: 'Asha Rao', designation: 'HR Manager', country_code: '+91', phone: '9876543210', consent: true });
+  const phone = '98' + String(n).padStart(8, '0'); const e164 = '+91' + phone;
+  const call = (path, body) => page.evaluate(([p, b]) => CT.api('POST', p, b).then((r) => r, (e) => ({ error: e.message })), [path, body]);
+  await call('/api/employer/register/send-otp', { country_code: '+91', phone });
+  let code = '';
+  for (let k = 0; k < 40 && !code; k++) {
+    const buf = fs.readFileSync(LOG); const txt = buf.includes(0) ? buf.toString('utf16le') : buf.toString('utf8');
+    const m = [...txt.matchAll(new RegExp('To: ' + e164.replace('+', '\\+') + '\\r?\\n(\\d{6}) is your', 'g'))];
+    if (m.length) code = m[m.length - 1][1]; else await new Promise((r) => setTimeout(r, 250));
+  }
+  const ver = await call('/api/employer/register/verify-otp', { country_code: '+91', phone, code });
+  const rr = await call('/api/employer/register', { work_email: `hr@linkedco${n}.com`, company_name: name, website: `https://www.linkedco${n}.com`, industry: 'Fintech', company_size: '51-200', city: 'Pune', recruiter_name: 'Asha Rao', designation: 'HR Manager', country_code: '+91', phone, phone_proof: ver.proof, consent: true });
+  const reg = rr.error ? rr.error : 'ok';
   check(reg === 'ok', 'employer registered (' + reg + ')');
   await page.goto(BASE + '/admin-portal/login', { waitUntil: 'networkidle' }); await page.fill('#f-email', 'qa-admin@example.com'); await page.fill('#f-password', 'QaAdminPass2026');
   await Promise.all([page.waitForURL(/dashboard/), page.click('#login-form button[type=submit]')]);

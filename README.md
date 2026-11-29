@@ -261,3 +261,6 @@ node tests/e2e/smoke.js http://localhost:3125 "$env:TEMP\qa\server.log"
 ```
 
 Other scripts in `tests/e2e/` take the same two arguments (`careers-check`, `wizard-check`, `companies-check`, `admin-companies-check`, `employers-check`, `interview-check`, `resume-tools-check`, `tracking-check`, `email-flow`, `resume-check`, `employer-company-link-check`).
+
+## Employer mobile codes, sign-in dialog and filter-first Careers
+Run `npm run setup-sms` (Twilio or Fast2SMS) so employer registration and login can text a code; run `npm run setup-google` for the Google button. Without an SMS provider the code is printed in the server terminal (development only) and production employer sign-up and login are refused. Set `EMPLOYER_LOGIN_OTP=false` to skip the login code. The Careers page lists jobs only after a search or filter is used. See `docs/PROJECT_NOTES.md` for details.

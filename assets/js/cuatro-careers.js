@@ -102,11 +102,25 @@
         : '';
     }
 
+    // Jobs are listed only after the visitor searches or applies a filter. Until then a short invitation is shown.
+    var openTotal = 0; var catTotal = 0;
+    function hasFilter() { return activeList().length > 0; }
+    function showPrompt(message) {
+      count.textContent = message || 'Search or choose a filter to see open positions.';
+      count.classList.toggle('cx-need', !!message);
+      list.innerHTML = '<div class="col-12"><div class="cuatro-box cuatro-empty cx-prompt"><svg class="cx-prompt__ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><h3>Find your next role</h3>' +
+        '<p>' + (openTotal ? '<strong>' + openTotal + '</strong> open ' + (openTotal === 1 ? 'position' : 'positions') + (catTotal ? ' across ' + catTotal + ' ' + (catTotal === 1 ? 'category' : 'categories') : '') + '. ' : '') +
+        'Type a job title, keyword or skill, or choose a category, location, job type or other filter above to see the jobs that match.</p></div></div>';
+      pager.innerHTML = '';
+    }
+
     function load() {
       var p = params();
       var shown = p.toString();
       history.replaceState(null, '', location.pathname + (shown || state.page > 1 ? '?' + shown + (state.page > 1 ? (shown ? '&' : '') + 'page=' + state.page : '') : ''));
       p.set('page', state.page); p.set('pageSize', PAGE_SIZE);
+      if (!hasFilter()) { renderActive(); syncUi(); showPrompt(); return Promise.resolve(); }
+      count.classList.remove('cx-need');
       count.textContent = 'Loading jobs...'; list.setAttribute('aria-busy', 'true'); list.classList.add('is-loading');
       renderActive(); syncUi();
       return CT.api('GET', '/api/jobs?' + p.toString()).then(function (res) {
@@ -139,7 +153,11 @@
       state.page = parseInt(b.getAttribute('data-p'), 10);
       load().then(function () { list.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
     });
-    form.addEventListener('submit', function (e) { e.preventDefault(); state.page = 1; load(); });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault(); state.page = 1;
+      if (!hasFilter()) { renderActive(); syncUi(); showPrompt('Type a job title, keyword or skill, or choose at least one filter, then search.'); return; }
+      load();
+    });
     form.addEventListener('reset', function () { groups.forEach(function (g) { state.sets[g].clear(); }); setTimeout(function () { state.page = 1; load(); }, 0); });
     ['salaryMin', 'salaryMax', 'postedWithin'].forEach(function (f) { form.elements[f].addEventListener('change', reload); });
     form.addEventListener('change', function (e) {
@@ -172,6 +190,7 @@
 
     Promise.all([CT.api('GET', '/api/meta'), CT.api('GET', '/api/categories/counts'), CT.api('GET', '/api/meta/profile-options'), CT.saved.init()]).then(function (r) {
       meta = r[0]; var counts = r[1].categories; var po = r[2];
+      openTotal = counts.reduce(function (a, x) { return a + x.jobs; }, 0); catTotal = counts.filter(function (x) { return x.jobs > 0; }).length;
       meta.categories.forEach(function (c) { catName[String(c.id)] = c.name; });
       readUrl();
       document.getElementById('type-list').innerHTML = meta.employmentTypes.map(function (t) { return box('type', t); }).join('');

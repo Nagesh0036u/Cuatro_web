@@ -99,7 +99,8 @@ ${services.map((s) => `                                    <li><a href="${p}${s.
                                 <a href="${p}careers.html">Careers at Cuatro</a>
                                 <ul class="sub-menu">
                                     <li><a href="${p}careers.html">Open Positions</a></li>
-                                    <li><a href="${p}student-portal/login">Job Seeker</a></li>
+                                    <li><a href="${p}student-portal/login" data-auth="jobseeker">Job Seeker</a></li>
+                                    <li><a href="${p}employer-portal/login" data-auth="employer">For Employers</a></li>
                                 </ul>
                             </li>
                             <li><a href="${p}faq.html">FAQ</a></li>
@@ -175,9 +176,9 @@ function footer(p) {
                                     <li class="footer-widget__links__item"><a href="${p}about.html">About Us</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}companies.html">Companies</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}career-tools.html">Career Tools</a></li>
-                                    <li class="footer-widget__links__item"><a href="${p}employer-portal/login">For Employers</a></li>
+                                    <li class="footer-widget__links__item"><a href="${p}employer-portal/login" data-auth="employer">For Employers</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}careers.html">Careers at Cuatro</a></li>
-                                    <li class="footer-widget__links__item"><a href="${p}student-portal/login">Job Seeker</a></li>
+                                    <li class="footer-widget__links__item"><a href="${p}student-portal/login" data-auth="jobseeker">Job Seeker</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}faq.html">FAQ</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}contact.html">Contact</a></li>
                                 </ul>
@@ -1243,8 +1244,8 @@ function buildCareers() {
                     </div>
                     <div class="col-lg-4">
                         <div class="cuatro-actions">
-                        <a href="student-portal/register" class="ostech-btn">Sign Up</a>
-                        <a href="student-portal/login" class="ostech-btn ostech-btn--secondary">Job Seeker Login</a>
+                        <a href="student-portal/register" class="ostech-btn" data-auth="jobseeker">Sign Up</a>
+                        <a href="student-portal/login" class="ostech-btn ostech-btn--secondary" data-auth="jobseeker">Job Seeker Login</a>
                         </div>
                     </div>
                 </div>

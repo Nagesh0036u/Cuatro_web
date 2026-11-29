@@ -11,6 +11,7 @@ const dns = require('dns').promises;
 const { sendMail, smtpConfigured } = require('../mailer');
 const opts = require('../profileOptions');
 const google = require('../google');
+const secrets = require('../secrets');
 const multer = require('multer');
 const { detectType, extractText } = require('../resumeParser');
 const { extractSkills } = require('../skills');
@@ -26,7 +27,7 @@ const DISPOSABLE = new Set(['mailinator.com', 'guerrillamail.com', 'guerrillamai
   'trashmail.com', 'sharklasers.com', 'getnada.com', 'dispostable.com', 'throwawaymail.com', 'maildrop.cc', 'fakeinbox.com', 'mailnesia.com', 'mohmal.com', 'tempail.com']);
 const OTP_MINUTES = 10;
 const OTP_MAX_ATTEMPTS = 5;
-const codeHash = (email, code) => sec.sha256(`${email}:${code}`);
+const codeHash = (email, code) => secrets.hmac('email-otp', `${email}:${code}`); // keyed hash: a leaked database cannot be used to work out the 6-digit codes
 
 /** Rejects addresses that cannot receive mail: disposable providers and domains without mail servers. */
 async function assertDeliverableDomain(email) {
@@ -145,7 +146,7 @@ router.post('/student/register', sec.rateLimit('register', 10, 3600), wrap(async
     .str('experience', 'Experience', { max: 2000, required: false })
     .str('location', 'Location', { max: 100, required: false });
   const pw = req.body.password;
-  const pwError = sec.validatePassword(pw);
+  const pwError = sec.validatePassword(pw, { email: req.body.email });
   const errors = {};
   if (pwError) errors.password = pwError;
   if (req.body.confirm_password !== pw) errors.confirm_password = 'Passwords do not match.';

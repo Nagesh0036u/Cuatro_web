@@ -6,6 +6,7 @@ const sec = require('../../security');
 const { sendMail } = require('../../mailer');
 const { notifyHr } = require('../../services');
 const { iso } = require('../../util');
+const sms = require('../../sms');
 
 // ---------------------------------------------------------------------------------------------------------
 // Policies
@@ -42,6 +43,32 @@ function isFreeEmailDomain(domain) {
   return FREE_EMAIL_DOMAINS.some((f) => d.endsWith(`.${f}`));
 }
 const DESIGNATIONS = ['HR Manager', 'Founder', 'Other'];
+
+// ---------------------------------------------------------------------------------------------------------
+// Mobile OTP policy
+// ---------------------------------------------------------------------------------------------------------
+/** Second sign-in step (SMS code). On unless EMPLOYER_LOGIN_OTP is false / 0 / off / no. */
+const loginOtpOn = () => !/^(false|0|off|no)$/i.test(String(process.env.EMPLOYER_LOGIN_OTP === undefined ? 'true' : process.env.EMPLOYER_LOGIN_OTP).trim());
+const CHALLENGE_MINUTES = 10;
+const CHALLENGE_MAX_ATTEMPTS = 5;
+/** Resend cooldown (seconds) and codes per hour. Environment overrides exist for tests; production never goes below 30 s. */
+function otpPolicy(kind) {
+  const raw = process.env.EMPLOYER_OTP_COOLDOWN_SEC;
+  const cd = Number(raw);
+  const cooldownSec = raw !== undefined && raw !== '' && Number.isFinite(cd) && cd >= 0 ? (config.isProd ? Math.max(30, cd) : cd) : 60;
+  const mh = Number(process.env.EMPLOYER_OTP_MAX_PER_HOUR);
+  // registration: 5 codes per number per hour. Sign-in: 10 per account per hour (several staff may share one account).
+  const fallback = kind === 'login' ? 10 : 5;
+  const maxPerHour = Number.isFinite(mh) && mh > 0 ? mh : fallback;
+  return { cooldownSec, maxPerHour };
+}
+/** E.164 number of a registration (verified one, or derived from the stored country code + number for older rows). */
+function regPhone(reg) {
+  if (reg.phone_e164) return reg.phone_e164;
+  const p = sms.toE164(reg.country_code, reg.phone);
+  return p.e164 || '';
+}
+const devSmsNote = () => (sms.configured() ? '' : ' (Development mode: no SMS provider is configured, so the code was printed in the server terminal instead.)');
 
 // ---------------------------------------------------------------------------------------------------------
 // Small helpers
@@ -169,7 +196,7 @@ const SIGN = '\n\nCuatro Tech Solutions';
 const link = (path, token) => `${config.siteUrl}/employer-portal/${path}?token=${token}`;
 const mails = {
   received: (r) => ({ subject: 'We received your Cuatro employer registration', text: `Hello ${r.recruiter_name},\n\nThank you for registering ${r.company_name} on the Cuatro Employer Portal. Your registration reference is ${refCode(r.id)}.\n\nYour registration is now PENDING REVIEW. Our team verifies every employer before access is granted, and you will hear from us by email. You cannot sign in until the registration has been approved and your account has been created.${SIGN}` }),
-  hr: (r, warn) => ({ subject: `New employer registration: ${r.company_name} (${refCode(r.id)})`, text: `A new employer registration is waiting for review.\n\nReference: ${refCode(r.id)}\nCompany: ${r.company_name}\nWebsite: ${r.website}\nIndustry: ${r.industry}, size ${r.company_size}, ${r.city}\nRecruiter: ${r.recruiter_name} (${r.designation === 'Other' ? r.designation_other : r.designation})\nWork email: ${r.work_email}\nPhone: ${r.country_code} ${r.phone}${warn ? '\nNote: the email domain does not match the website domain.' : ''}\n\nReview it: ${config.siteUrl}/admin-portal/employer-detail?id=${r.id}` }),
+  hr: (r, warn) => ({ subject: `New employer registration: ${r.company_name} (${refCode(r.id)})`, text: `A new employer registration is waiting for review.\n\nReference: ${refCode(r.id)}\nCompany: ${r.company_name}\nWebsite: ${r.website}\nIndustry: ${r.industry}, size ${r.company_size}, ${r.city}\nRecruiter: ${r.recruiter_name} (${r.designation === 'Other' ? r.designation_other : r.designation})\nWork email: ${r.work_email}\nPhone: ${r.country_code} ${r.phone}${r.phone_verified_at ? ' (verified by SMS code)' : ''}${warn ? '\nNote: the email domain does not match the website domain.' : ''}\n\nReview it: ${config.siteUrl}/admin-portal/employer-detail?id=${r.id}` }),
   approved: (r) => ({ subject: 'Your Cuatro employer registration was approved', text: `Hello ${r.recruiter_name},\n\nGood news. The registration of ${r.company_name} (${refCode(r.id)}) has been approved.\n\nOur team will now set up your employer account. You will receive a separate email with a secure link to choose your own password.${SIGN}` }),
   rejected: (r, reason) => ({ subject: 'Update on your Cuatro employer registration', text: `Hello ${r.recruiter_name},\n\nThank you for your interest. After review we could not approve the registration of ${r.company_name} (${refCode(r.id)}).\n\nReason: ${reason}\n\nIf you believe this is a mistake, reply to this email or contact ${config.contactInbox}.${SIGN}` }),
   invite: (r, token) => ({ subject: 'Set your password for the Cuatro Employer Portal', text: `Hello ${r.recruiter_name},\n\nAn employer account has been created for ${r.company_name}. Use the secure link below to choose your own password. The link is valid for ${INVITE_HOURS} hours and can be used once.\n\n${link('set-password', token)}\n\nNobody at Cuatro can see or set your password. If you did not expect this email, you can ignore it.${SIGN}` }),
@@ -181,5 +208,5 @@ module.exports = {
   COOKIE, sessionHours, idleMinutes, INVITE_HOURS, FORGOT_MINUTES, ADMIN_RESET_HOURS, LOGIN_FAIL_EMAIL_MAX, LOGIN_FAIL_IP_MAX,
   FREE_EMAIL_DOMAINS, isFreeEmailDomain, DESIGNATIONS, nowSql, inSql, refCode, maskEmail, stripWww, setCookie, clearCookie, cookieToken,
   deviceSummary, liveWhere, liveSession, startSession, endSessions, purgeExpired, authenticate, requireEmployer, issueToken, findToken,
-  tokenUsable, mail, mails, notifyHr, iso
+  tokenUsable, mail, mails, notifyHr, iso, loginOtpOn, CHALLENGE_MINUTES, CHALLENGE_MAX_ATTEMPTS, otpPolicy, regPhone, devSmsNote
 };

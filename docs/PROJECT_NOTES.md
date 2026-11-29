@@ -81,3 +81,11 @@ Last full result: 182 API tests and 12 browser suites passed (see `docs/IMPLEMEN
 
 ## User preferences
 Short, plain English. Do everything in one go, not one step at a time. Keep the same colour palette and rounded edges. Local first; hosting later.
+
+## Login security, mobile OTP and the sign-in dialog (latest)
+- **Dialog**: `assets/js/cuatro-authmodal.js` shows "Log in or sign up" (Continue with Google / Continue with email). Opened by any link with `data-auth="jobseeker|employer"` (menu, footer, Careers buttons), by the anonymous Save button, by Apply Now, and by the interview pages. A signed-in Job Seeker is sent to the dashboard instead. No JavaScript: the link falls back to the normal page.
+- **Google**: `assets/js/cuatro-google.js` (`CT.google.render/rearm`). Each attempt gets a one-time nonce tied to the browser session (`google_nonces`; `GOOGLE_REQUIRE_NONCE=false` turns it off). The button needs the Client ID (`npm run setup-google`); without it the dialog says Google is not set up. Employer Google login only works for existing Active accounts.
+- **Employer mobile OTP**: required at registration (`/api/employer/register/send-otp`, `/verify-otp`, then `/register` with `phone_proof`) and at every login (`EMPLOYER_LOGIN_OTP`, default true). Codes are made and checked by the site (`server/otp.js`, stored as HMAC with `data/app-secret` or `APP_SECRET`); SMS only delivers (`server/sms.js`: Twilio or Fast2SMS). `npm run setup-sms` saves the keys. No provider in development: the code prints in the terminal. No provider in production: employer sign-up and login are refused (503) unless `EMPLOYER_LOGIN_OTP=false`.
+- **Job Seeker** keeps email codes (now HMAC-stored). Password rules: 8+ characters (10 for admin), a letter and a number, not a common password, 4+ different characters, must not contain the email name.
+- **Careers** shows no jobs until a filter or search is used; an invitation card with the open-position count is shown instead. Tests must apply a filter (for example `?postedWithin=30`) before expecting cards.
+- New test: `tests/e2e/authmodal-check.js`. Full result: 235 API tests, 14 browser suites pass.

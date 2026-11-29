@@ -39,13 +39,13 @@
           var rows;
           if (state.tab === 'accounts') {
             rows = '<thead><tr><th>Company</th><th>Sign-in email</th><th>Account</th><th>Payment</th><th>Signed in</th><th>Last login</th></tr></thead><tbody>' + d.items.map(function (x) {
-              return '<tr><td><a href="' + P + '/employer-detail?id=' + x.id + '">' + e(x.company_name) + '</a><br><small class="cuatro-muted">' + e(x.reference) + '</small></td><td>' + e(x.work_email) + (x.password_set ? '' : '<br><small class="cuatro-muted">Invitation not accepted</small>') + '</td>' +
+              return '<tr><td><a href="' + P + '/employer-detail?id=' + x.id + '">' + e(x.company_name) + '</a><br><small class="cuatro-muted">' + e(x.reference) + '</small></td><td>' + e(x.work_email) + (x.password_set ? '' : '<br><small class="cuatro-muted">Invitation not accepted</small>') + (x.phone_verified ? '<br><span class="cx-em-vbadge">Mobile verified</span>' : '') + '</td>' +
                 '<td>' + CT.badge(x.account_status) + '</td><td>' + CT.badge(x.payment_status) + '</td><td>' + (x.signed_in ? 'Yes' : 'No') + '</td><td>' + (x.last_login_at ? CT.fmtDate(x.last_login_at, true) : '-') + '</td></tr>';
             }).join('');
           } else {
             rows = '<thead><tr><th>Company</th><th>Recruiter</th><th>Industry / city</th><th>Registered</th><th>Payment</th><th>' + (state.tab === 'pending' ? 'Account' : 'Account') + '</th></tr></thead><tbody>' + d.items.map(function (x) {
               return '<tr><td><a href="' + P + '/employer-detail?id=' + x.id + '">' + e(x.company_name) + '</a><br><small class="cuatro-muted">' + e(x.reference) + '</small></td>' +
-                '<td>' + e(x.recruiter_name) + '<br><small class="cuatro-muted">' + e(x.work_email) + '</small>' + (x.domain_mismatch ? '<span class="cx-em-flag" title="Email domain differs from the website domain">Domain differs</span>' : '') + '</td>' +
+                '<td>' + e(x.recruiter_name) + '<br><small class="cuatro-muted">' + e(x.work_email) + '</small>' + (x.domain_mismatch ? '<span class="cx-em-flag" title="Email domain differs from the website domain">Domain differs</span>' : '') + (x.phone_verified ? '<br><span class="cx-em-vbadge">Mobile verified</span>' : '') + '</td>' +
                 '<td>' + e(x.industry) + '<br><small class="cuatro-muted">' + e(x.city) + '</small></td><td>' + CT.fmtDate(x.created_at, true) + '</td><td>' + CT.badge(x.payment_status) + '</td><td>' + (x.account_status ? CT.badge(x.account_status) : '<span class="cuatro-muted">-</span>') + '</td></tr>';
             }).join('');
           }
@@ -78,7 +78,9 @@
           var info = '<dl class="cuatro-kv"><dt>Company</dt><dd>' + e(r.company_name) + '</dd><dt>Website</dt><dd><a class="cx-link" href="' + e(r.website) + '" target="_blank" rel="noopener noreferrer">' + e(r.website) + '</a></dd>' +
             '<dt>Industry</dt><dd>' + e(r.industry) + '</dd><dt>Company size</dt><dd>' + e(r.company_size) + '</dd><dt>Headquarters</dt><dd>' + e(r.city) + '</dd>' +
             '<dt>Recruiter</dt><dd>' + e(r.recruiter_name) + ' (' + e(r.designation) + ')</dd><dt>Work email</dt><dd>' + e(r.work_email) + (r.domain_mismatch ? '<span class="cx-em-flag">Domain differs from website</span>' : '') + '</dd>' +
-            '<dt>Phone</dt><dd>' + e(r.phone) + '</dd><dt>Registered</dt><dd>' + CT.fmtDate(r.created_at, true) + '</dd>' +
+            '<dt>Phone</dt><dd>' + e(r.phone) + '</dd><dt>Mobile verification</dt><dd id="em-phone-ver">' + (r.phone_verified
+              ? '<span class="cx-em-vbadge" title="Verified with an SMS code">Mobile verified</span> ' + CT.fmtDate(r.phone_verified_at, true) + '<br><small class="cuatro-muted">Code was sent to ' + e(r.phone_masked) + '</small>'
+              : 'Not verified <small class="cuatro-muted">(registered before phone verification existed)</small>' + (r.phone_masked ? '<br><small class="cuatro-muted">' + e(r.phone_masked) + '</small>' : '')) + '</dd><dt>Registered</dt><dd>' + CT.fmtDate(r.created_at, true) + '</dd>' +
             (r.decided_at ? '<dt>' + (r.status === 'Rejected' ? 'Rejected' : 'Approved') + ' on</dt><dd>' + CT.fmtDate(r.decided_at, true) + '</dd>' : '') +
             (r.rejection_reason ? '<dt>Rejection reason</dt><dd>' + e(r.rejection_reason) + '</dd>' : '') + '</dl>' +
             (r.status === 'Approved' ? '<p><a class="ostech-btn ostech-btn--secondary cuatro-btn-sm" href="/admin-portal/company-edit?from_employer=' + r.id + '"><span>Create company profile</span></a></p><p class="cuatro-muted">Opens the company form filled in from this registration, so the company can appear on the Companies pages.</p>' : '');

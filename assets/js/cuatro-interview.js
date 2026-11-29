@@ -18,8 +18,7 @@
   function usedText(sec) { sec = Math.max(0, Math.round(sec || 0)); var m = Math.floor(sec / 60); return (m ? m + ' min ' : '') + (sec % 60) + ' sec'; }
   function chips(list, cls) { return list && list.length ? '<ul class="cx-iv-chips">' + list.map(function (k) { return '<li class="cuatro-tag ' + cls + '">' + e(k) + '</li>'; }).join('') + '</ul>' : '<p class="cuatro-muted">None</p>'; }
   function loginRedirect(msg) {
-    CT.toast(msg || 'Please log in as a Job Seeker to use this feature.', true);
-    setTimeout(function () { location.href = '/student-portal/login?next=' + encodeURIComponent(location.pathname + location.search); }, 1400);
+    CT.authModal.open({ role: 'jobseeker', next: location.pathname + location.search, reason: msg || 'Log in or sign up as a Job Seeker to use this feature.' });
   }
   /* ------------------------------------------------------------------------------ Q&A page */
   CT.on('interview-qa', function () {

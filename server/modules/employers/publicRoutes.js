@@ -6,10 +6,23 @@ const sec = require('../../security');
 const opts = require('../../profileOptions');
 const { COMPANY_SIZES } = require('../../companyData');
 const { Validator, wrap, HttpError } = require('../../util');
+const sms = require('../../sms');
+const otp = require('../../otp');
+const google = require('../../google');
+const secrets = require('../../secrets');
 const L = require('./lib');
 
 const router = express.Router();
 const GENERIC_LOGIN_ERROR = 'Incorrect email or password.';
+/** The shared error handler hides the text of every 5xx answer. The SMS messages are written for people (not set up / could not be sent), so they are sent as they are. */
+const smsError = (res, err) => {
+  if (!(err instanceof HttpError) || err.status < 500) return false;
+  res.status(err.status).json({ error: err.message, code: 'SMS_UNAVAILABLE' });
+  return true;
+};
+const PHONE_PURPOSE = 'employer_register_phone';
+const LOGIN_PURPOSE = 'employer_login';
+const PHONE_IN_USE = 'This mobile number is already used by another employer registration. Use a different number, or contact us if you think this is a mistake.';
 const ipLimitsOff = () => process.env.DISABLE_IP_RATE_LIMIT === 'true' && process.env.NODE_ENV !== 'production';
 
 // ---------------------------------------------------------------------------------------------------------
@@ -39,6 +52,55 @@ router.get('/meta', (_req, res) => {
   });
 });
 
+/** Is this number on a registration that is still open (Pending or Approved)? Older rows have no phone_e164, so they are compared by parts. */
+const phoneInUse = (e164, countryCode, national) => !!db.get(
+  "SELECT 1 AS x FROM employer_registrations WHERE status <> 'Rejected' AND (phone_e164 = ? OR (phone_e164 IS NULL AND country_code = ? AND phone = ?))", e164, countryCode, national);
+
+/** Validates { country_code, phone } of a request body and returns the normalised number, or throws a 422 with a field error. */
+function readPhone(body) {
+  const v = new Validator(body)
+    .oneOf('country_code', 'Country code', opts.COUNTRY_CODES.map((x) => x.code))
+    .str('phone', 'Mobile number', { max: 20 });
+  const extra = {};
+  let p = {};
+  if (!v.errors.phone && !v.errors.country_code) { p = sms.toE164(v.values.country_code, v.values.phone); if (p.error) extra.phone = p.error; }
+  v.done(extra);
+  return p;
+}
+
+router.post('/register/send-otp', sec.rateLimit('emp-reg-otp', 10, 3600), wrap(async (req, res) => {
+  const p = readPhone(req.body);
+  if (phoneInUse(p.e164, p.countryCode, p.national)) {
+    sec.audit(req, 'employer.phone_otp_refused_in_use', 'employer_registration', null, { phone: sms.mask(p.e164) });
+    throw new HttpError(409, PHONE_IN_USE, { phone: PHONE_IN_USE });
+  }
+  const pol = L.otpPolicy('register');
+  const issued = otp.issue({ purpose: PHONE_PURPOSE, subject: p.e164, ip: req.ip, cooldownSec: pol.cooldownSec, maxPerHour: pol.maxPerHour });
+  try {
+    await sms.sendOtp({ to: p.e164, code: issued.code, purpose: 'verification', minutes: 10 });
+  } catch (err) {
+    otp.cancel(issued.id);
+    sec.audit(req, 'employer.phone_otp_send_failed', 'employer_registration', null, { phone: sms.mask(p.e164), status: err.status || 500 });
+    if (smsError(res, err)) return;
+    throw err;
+  }
+  sec.audit(req, 'employer.phone_otp_sent', 'employer_registration', null, { phone: sms.mask(p.e164) });
+  res.json({ ok: true, phone_masked: sms.mask(p.e164), expires_in: 600, resend_after: pol.cooldownSec, message: `Code sent to ${sms.mask(p.e164)}.${L.devSmsNote()}` });
+}));
+
+router.post('/register/verify-otp', sec.rateLimit('emp-reg-otp-verify', 40, 3600), wrap(async (req, res) => {
+  const p = readPhone(req.body);
+  let r;
+  try {
+    r = otp.verify({ purpose: PHONE_PURPOSE, subject: p.e164, code: req.body && req.body.code });
+  } catch (err) {
+    if (err instanceof HttpError && err.status !== 422) sec.audit(req, 'employer.phone_otp_wrong', 'employer_registration', null, { phone: sms.mask(p.e164), status: err.status });
+    throw err;
+  }
+  sec.audit(req, 'employer.phone_verified', 'employer_registration', null, { phone: sms.mask(p.e164) });
+  res.json({ ok: true, proof: r.proof, phone_masked: sms.mask(p.e164) });
+}));
+
 router.post('/register', sec.rateLimit('emp-register', 8, 3600), wrap(async (req, res) => {
   const b = req.body || {};
   const val = new Validator(b)
@@ -60,12 +122,11 @@ router.post('/register', sec.rateLimit('emp-register', 8, 3600), wrap(async (req
   if (emailDomain && L.isFreeEmailDomain(emailDomain)) extra.work_email = 'Please use your official company email address. Personal or free email providers (such as Gmail or Yahoo) are not accepted.';
   if (val.values.designation === 'Other' && !val.values.designation_other) extra.designation_other = 'Please tell us your designation.';
   if (val.values.designation && val.values.designation !== 'Other') val.values.designation_other = '';
-  if (!val.errors.phone && val.values.phone) {
-    const digits = val.values.phone.replace(/[\s\-().]/g, '');
-    if (!/^\d+$/.test(digits)) extra.phone = 'Enter a valid direct phone number (digits only).';
-    else if (val.values.country_code === '+91' && !/^[6-9]\d{9}$/.test(digits.replace(/^0/, ''))) extra.phone = 'Enter a valid 10-digit Indian mobile number.';
-    else if (val.values.country_code !== '+91' && (digits.length < 6 || digits.length > 14)) extra.phone = 'Enter a valid direct phone number.';
-    else val.values.phone = val.values.country_code === '+91' ? digits.replace(/^0/, '') : digits;
+  let e164 = '';
+  if (!val.errors.phone && !val.errors.country_code && val.values.phone) {
+    const p = sms.toE164(val.values.country_code, val.values.phone);
+    if (p.error) extra.phone = p.error;
+    else { val.values.phone = p.national; e164 = p.e164; }
   }
   if (!val.values.consent) extra.consent = 'Please confirm that you agree before submitting.';
   const d = val.done(extra);
@@ -74,22 +135,32 @@ router.post('/register', sec.rateLimit('emp-register', 8, 3600), wrap(async (req
   if (dupEmail) throw new HttpError(409, 'A registration with this work email already exists. Our team reviews every registration, so there is no need to register again.', { work_email: 'This work email is already registered.' });
   const dupCo = db.get("SELECT 1 AS x FROM employer_registrations WHERE company_key = ? AND website_domain = ? AND status <> 'Rejected'", companyKey, site.domain);
   if (dupCo) throw new HttpError(409, 'This company is already registered with the same website. Our team will contact the existing recruiter if needed.', { company_name: 'This company and website are already registered.' });
+  if (phoneInUse(e164, d.country_code, d.phone)) throw new HttpError(409, PHONE_IN_USE, { phone: PHONE_IN_USE });
+  // the mobile number must have been verified with an SMS code (the proof is bound to this exact number)
+  const proof = typeof b.phone_proof === 'string' ? b.phone_proof : '';
+  if (!otp.checkProof({ purpose: PHONE_PURPOSE, subject: e164, proof })) {
+    sec.audit(req, 'employer.register_refused_unverified_phone', 'employer_registration', null, { phone: sms.mask(e164) });
+    throw new HttpError(422, 'Please verify your mobile number with the code we text you before submitting.', { phone: 'Verify your mobile number with the code we text you.' });
+  }
   const mismatch = !domainsRelated(emailDomain, site.domain);
   let reg;
   try {
     reg = db.transaction(() => {
       const r = db.run(
         `INSERT INTO employer_registrations (work_email, company_name, company_key, website, website_domain, industry, company_size, city, recruiter_name,
-          designation, designation_other, country_code, phone, domain_mismatch, ip) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+          designation, designation_other, country_code, phone, phone_e164, phone_verified_at, domain_mismatch, ip) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         d.work_email, d.company_name, companyKey, site.url, site.domain, d.industry, d.company_size, d.city, d.recruiter_name,
-        d.designation, d.designation_other || null, d.country_code, d.phone, mismatch ? 1 : 0, req.ip);
+        d.designation, d.designation_other || null, d.country_code, d.phone, e164, L.nowSql(), mismatch ? 1 : 0, req.ip);
       const id = Number(r.lastInsertRowid);
+      // used up only now: if anything above or below fails, the transaction rolls back and the verification is kept
+      if (!otp.consumeProof({ purpose: PHONE_PURPOSE, subject: e164, proof })) throw new HttpError(422, 'Your mobile verification has expired or was already used. Please verify the number again.', { phone: 'Verify your mobile number again.' });
       db.run('INSERT INTO employer_payments (registration_id) VALUES (?)', id);
       db.run("INSERT INTO employer_approval_history (registration_id, action, from_status, to_status, note) VALUES (?,?,?,?,?)",
         id, 'Registered', null, 'Pending', 'Submitted by the employer.');
       return db.get('SELECT * FROM employer_registrations WHERE id = ?', id);
     });
   } catch (e) {
+    if (/phone_e164/i.test(e.message)) throw new HttpError(409, PHONE_IN_USE, { phone: PHONE_IN_USE });
     if (/UNIQUE/i.test(e.message)) throw new HttpError(409, 'This registration already exists.', { work_email: 'This work email or company is already registered.' });
     throw e;
   }
@@ -109,39 +180,168 @@ router.post('/register', sec.rateLimit('emp-register', 8, 3600), wrap(async (req
 // Sign-in / sign-out
 // ---------------------------------------------------------------------------------------------------------
 const loginBuckets = (req, email) => ({ email: `emplogfail:${email}`, ip: `emplogfail-ip:${req.ip}` });
+const lockedOut = (req, email) => {
+  const bucket = loginBuckets(req, email);
+  return sec.peek(bucket.email, 900) >= L.LOGIN_FAIL_EMAIL_MAX || (!ipLimitsOff() && sec.peek(bucket.ip, 900) >= L.LOGIN_FAIL_IP_MAX);
+};
+const failHit = (req, email) => { const bucket = loginBuckets(req, email); sec.hit(bucket.email, 900); sec.hit(bucket.ip, 900); };
+const tooMany = (res) => { res.set('Retry-After', '900'); return new HttpError(429, 'Too many failed attempts. Please wait 15 minutes, or reset your password.'); };
+const NOT_ACTIVE = 'This account is not active. Please contact Cuatro Tech Solutions for help.';
+const challengeHash = (raw) => secrets.hmac('emp-login-challenge', String(raw));
+const CHALLENGE_GONE = 'This sign-in has expired. Please sign in again.';
+
+/** The 409 answer used by every sign-in path when the account already has a live session. */
+function activeElsewhere(req, res, acc, live) {
+  sec.audit(req, 'employer.login_refused_active_elsewhere', 'employer_account', acc.id);
+  return res.status(409).json({
+    error: 'This account is currently signed in on another device. Sign out there first, or try again once that session has expired.',
+    code: 'ACTIVE_ELSEWHERE', lastActive: L.iso(live.last_seen), idleMinutes: L.idleMinutes()
+  });
+}
+
+/** Creates the session and answers { ok, redirect }. Returns false (after answering 409) when the account is active elsewhere. */
+function finishLogin(req, res, acc, method) {
+  const started = L.startSession(req, acc.id);
+  if (started.conflict) { activeElsewhere(req, res, acc, started.conflict); return false; }
+  db.run("UPDATE employer_accounts SET last_login_at = datetime('now') WHERE id = ?", acc.id);
+  L.purgeExpired();
+  L.setCookie(res, started.token);
+  sec.audit(req, 'employer.login', 'employer_account', acc.id, { method });
+  res.json({ ok: true, redirect: '/employer-portal/dashboard' });
+  return true;
+}
+
+/**
+ * Step 1 succeeded (password or Google). Active-only and one-session checks first, then either the SMS step or the session.
+ * No SMS is ever sent for an account that is not Active or that is already signed in on another device.
+ */
+async function afterFirstFactor(req, res, acc, method) {
+  if (acc.status !== 'Active') {
+    sec.audit(req, 'employer.login_blocked', 'employer_account', acc.id, { status: acc.status, method });
+    throw new HttpError(403, NOT_ACTIVE);
+  }
+  const live = L.liveSession(acc.id);
+  if (live) return activeElsewhere(req, res, acc, live);
+  if (!L.loginOtpOn()) { finishLogin(req, res, acc, method); return undefined; }
+  const reg = db.get('SELECT * FROM employer_registrations WHERE id = ?', acc.registration_id);
+  const phone = L.regPhone(reg);
+  if (!phone) {
+    sec.audit(req, 'employer.login_otp_no_phone', 'employer_account', acc.id);
+    throw new HttpError(409, 'No valid mobile number is on file for this account, so the sign-in code cannot be sent. Please contact Cuatro Tech Solutions.');
+  }
+  const pol = L.otpPolicy('login');
+  const issued = otp.issue({ purpose: LOGIN_PURPOSE, subject: `acct:${acc.id}`, ip: req.ip, cooldownSec: pol.cooldownSec, maxPerHour: pol.maxPerHour });
+  try {
+    await sms.sendOtp({ to: phone, code: issued.code, purpose: 'sign-in', minutes: 10 });
+  } catch (err) {
+    otp.cancel(issued.id);
+    sec.audit(req, 'employer.login_otp_send_failed', 'employer_account', acc.id, { status: err.status || 500 });
+    if (smsError(res, err)) return undefined;
+    throw err;
+  }
+  const raw = sec.randomToken(32);
+  db.run('INSERT INTO employer_login_challenges (account_id, challenge_hash, method, expires_at, ip) VALUES (?,?,?,?,?)',
+    acc.id, challengeHash(raw), method, L.inSql(L.CHALLENGE_MINUTES * 60000), req.ip || null);
+  sec.audit(req, 'employer.login_otp_sent', 'employer_account', acc.id, { method, phone: sms.mask(phone) });
+  res.json({ ok: true, step: 'otp', challenge: raw, phone_masked: sms.mask(phone), expires_in: L.CHALLENGE_MINUTES * 60, resend_after: pol.cooldownSec, message: `Code sent to ${sms.mask(phone)}.${L.devSmsNote()}` });
+  return undefined;
+}
+
 router.post('/login', sec.rateLimit('emp-login', 40, 900), wrap(async (req, res) => {
   const v = new Validator(req.body).email('email').str('password', 'Password', { max: 128 });
   let d;
   try { d = v.done(); } catch (_) { throw new HttpError(401, GENERIC_LOGIN_ERROR); } // no field hints on a login form
-  const bucket = loginBuckets(req, d.email);
-  if (sec.peek(bucket.email, 900) >= L.LOGIN_FAIL_EMAIL_MAX || (!ipLimitsOff() && sec.peek(bucket.ip, 900) >= L.LOGIN_FAIL_IP_MAX)) {
-    res.set('Retry-After', '900');
-    throw new HttpError(429, 'Too many failed attempts. Please wait 15 minutes, or reset your password.');
-  }
+  if (lockedOut(req, d.email)) throw tooMany(res);
   const acc = db.get('SELECT * FROM employer_accounts WHERE email = ?', d.email);
   const ok = await sec.verifyPassword(d.password, acc && acc.password_hash ? acc.password_hash : sec.DUMMY_HASH);
-  if (!acc || !acc.password_hash || !ok) {
-    sec.hit(bucket.email, 900); sec.hit(bucket.ip, 900);
-    throw new HttpError(401, GENERIC_LOGIN_ERROR);
-  }
+  if (!acc || !acc.password_hash || !ok) { failHit(req, d.email); throw new HttpError(401, GENERIC_LOGIN_ERROR); }
   // correct password from here on, so it is safe to explain the state of the account
-  if (acc.status !== 'Active') {
-    sec.audit(req, 'employer.login_blocked', 'employer_account', acc.id, { status: acc.status });
-    throw new HttpError(403, 'This account is not active. Please contact Cuatro Tech Solutions for help.');
+  await afterFirstFactor(req, res, acc, 'password');
+}));
+
+/** Existing employer accounts only: Google proves the e-mail address, the account must already exist, be Active and have a password. */
+router.post('/google', sec.rateLimit('emp-google', 30, 900), wrap(async (req, res) => {
+  const credential = req.body && req.body.credential;
+  const claims = await google.verifyIdToken(credential, req);
+  const email = String(claims.email || '').trim().toLowerCase();
+  if (lockedOut(req, email)) throw tooMany(res);
+  const acc = db.get('SELECT * FROM employer_accounts WHERE email = ?', email);
+  if (!acc) {
+    sec.audit(req, 'employer.google_unknown_email', 'employer_account', null, { email: L.maskEmail(email) });
+    throw new HttpError(404, 'No employer account uses this Google email. Register your company first, or sign in with your work email.');
   }
-  const started = L.startSession(req, acc.id);
-  if (started.conflict) {
-    sec.audit(req, 'employer.login_refused_active_elsewhere', 'employer_account', acc.id);
-    return res.status(409).json({
-      error: 'This account is currently signed in on another device. Sign out there first, or try again once that session has expired.',
-      code: 'ACTIVE_ELSEWHERE', lastActive: L.iso(started.conflict.last_seen), idleMinutes: L.idleMinutes()
-    });
+  if (!acc.password_hash) {
+    sec.audit(req, 'employer.google_no_password', 'employer_account', acc.id);
+    throw new HttpError(403, 'This employer account is not ready yet. Open the invitation email and choose a password first.');
   }
-  db.run("UPDATE employer_accounts SET last_login_at = datetime('now') WHERE id = ?", acc.id);
-  L.purgeExpired();
-  L.setCookie(res, started.token);
-  sec.audit(req, 'employer.login', 'employer_account', acc.id);
-  res.json({ ok: true, redirect: '/employer-portal/dashboard' });
+  await afterFirstFactor(req, res, acc, 'google');
+}));
+
+/** Loads a live challenge (exists, not consumed, not expired, not burnt) with its account, or throws the generic "expired" error. */
+function loadChallenge(raw) {
+  const gone = () => new HttpError(400, CHALLENGE_GONE, { code: 'CHALLENGE_EXPIRED' });
+  if (typeof raw !== 'string' || raw.length < 20 || raw.length > 200) throw gone();
+  const row = db.get('SELECT * FROM employer_login_challenges WHERE challenge_hash = ?', challengeHash(raw));
+  if (!row || row.consumed_at || row.expires_at <= L.nowSql() || row.attempts >= L.CHALLENGE_MAX_ATTEMPTS) throw gone();
+  const acc = db.get('SELECT * FROM employer_accounts WHERE id = ?', row.account_id);
+  if (!acc) throw gone();
+  return { row, acc };
+}
+const burn = (id) => db.run("UPDATE employer_login_challenges SET consumed_at = datetime('now') WHERE id = ? AND consumed_at IS NULL", id);
+
+router.post('/login/resend', sec.rateLimit('emp-login-resend', 20, 900), wrap(async (req, res) => {
+  const { row, acc } = loadChallenge(req.body && req.body.challenge);
+  if (lockedOut(req, acc.email)) throw tooMany(res);
+  if (acc.status !== 'Active') { burn(row.id); throw new HttpError(403, NOT_ACTIVE); }
+  const live = L.liveSession(acc.id);
+  if (live) { burn(row.id); return activeElsewhere(req, res, acc, live); }
+  const phone = L.regPhone(db.get('SELECT * FROM employer_registrations WHERE id = ?', acc.registration_id));
+  if (!phone) throw new HttpError(409, 'No valid mobile number is on file for this account. Please contact Cuatro Tech Solutions.');
+  const pol = L.otpPolicy('login');
+  const issued = otp.issue({ purpose: LOGIN_PURPOSE, subject: `acct:${acc.id}`, ip: req.ip, cooldownSec: pol.cooldownSec, maxPerHour: pol.maxPerHour });
+  try {
+    await sms.sendOtp({ to: phone, code: issued.code, purpose: 'sign-in', minutes: 10 });
+  } catch (err) {
+    otp.cancel(issued.id);
+    sec.audit(req, 'employer.login_otp_send_failed', 'employer_account', acc.id, { status: err.status || 500, resend: true });
+    if (smsError(res, err)) return undefined;
+    throw err;
+  }
+  db.run('UPDATE employer_login_challenges SET expires_at = ? WHERE id = ?', L.inSql(L.CHALLENGE_MINUTES * 60000), row.id);
+  sec.audit(req, 'employer.login_otp_resent', 'employer_account', acc.id, { phone: sms.mask(phone) });
+  res.json({ ok: true, phone_masked: sms.mask(phone), expires_in: L.CHALLENGE_MINUTES * 60, resend_after: pol.cooldownSec, message: `Code sent to ${sms.mask(phone)}.${L.devSmsNote()}` });
+  return undefined;
+}));
+
+router.post('/login/verify', sec.rateLimit('emp-login-verify', 60, 900), wrap(async (req, res) => {
+  const { row, acc } = loadChallenge(req.body && req.body.challenge);
+  if (lockedOut(req, acc.email)) { burn(row.id); throw tooMany(res); }
+  let result;
+  try {
+    result = otp.verify({ purpose: LOGIN_PURPOSE, subject: `acct:${acc.id}`, code: req.body && req.body.code });
+  } catch (err) {
+    if (err instanceof HttpError && err.status !== 422) {
+      // a wrong (or unknown) code counts towards the sign-in lock-out of this e-mail and IP, and towards burning this challenge
+      failHit(req, acc.email);
+      const attempts = row.attempts + 1;
+      db.run('UPDATE employer_login_challenges SET attempts = ? WHERE id = ?', attempts, row.id);
+      sec.audit(req, 'employer.login_otp_wrong', 'employer_account', acc.id, { attempts });
+      if (attempts >= L.CHALLENGE_MAX_ATTEMPTS) {
+        burn(row.id);
+        throw new HttpError(400, 'Too many wrong codes. Please sign in again.', { code: 'CHALLENGE_EXPIRED' });
+      }
+    }
+    throw err;
+  }
+  otp.consumeProof({ purpose: LOGIN_PURPOSE, subject: `acct:${acc.id}`, proof: result.proof });
+  // the code was right: from here the challenge is used up whatever happens next
+  if (burn(row.id).changes !== 1) throw new HttpError(400, CHALLENGE_GONE, { code: 'CHALLENGE_EXPIRED' });
+  const fresh = db.get('SELECT * FROM employer_accounts WHERE id = ?', acc.id);
+  if (!fresh || fresh.status !== 'Active') {
+    sec.audit(req, 'employer.login_blocked', 'employer_account', acc.id, { status: fresh && fresh.status, method: row.method, step: 'otp' });
+    throw new HttpError(403, NOT_ACTIVE);
+  }
+  finishLogin(req, res, fresh, row.method);
 }));
 
 router.post('/logout', (req, res) => {
