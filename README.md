@@ -199,3 +199,26 @@ Body text uses a darkened Silver Blue (`#5A6783`) so it stays readable on white 
 
 All boxes, cards, images, buttons and form fields have rounded corners. The radius sizes are the `--cr-*` variables in `assets/css/cuatro.css`
 (`--cr-sm` 12px, `--cr-md` 18px, `--cr-xl` 40px for the page banner and footer edges). The printed resume stays square on purpose.
+
+## Job Seeker sign-up, Google sign-in and job preferences
+
+* **Sign-up wizard** (`/student-portal/register`): step 1 account (optional resume autofill, email code), step 2 experience, step 3 education,
+  employment and job preferences. Every answer is a selectable option from `server/profileOptions.js`, validated again on the server.
+  Existing accounts get a "Complete your profile" reminder on the dashboard.
+* **Continue with Google**: shows the Google accounts signed in on the visitor's device (account picker and One Tap). It needs a free
+  Google OAuth *Client ID*, which only you can create: run `npm run setup-google` and follow the printed steps (add `http://localhost:3001`
+  and your real https address as *Authorized JavaScript origins*). Without a Client ID the button stays hidden. The server verifies
+  every Google token itself (audience, issuer, expiry, verified email); no client secret is stored.
+* Recommended jobs use skills, resume text, education, experience **and** the student's job preferences (locations, employment type,
+  work mode, category, expected salary). It is rule based; no external AI service is used.
+* **Saved jobs**: Save button on job cards, job details and portal lists; "Saved jobs" tab under Find Jobs.
+
+## Companies
+
+* Public: `/companies.html` (Explore Categories, Collections, Recommended for you, category overview with live counts, searchable list with
+  combined filters: type, location, industry, department, experience, nature of business, job posting date, actively hiring) and
+  `/company-details.html?slug=...` (profile and open jobs). All counts are calculated from the database.
+* Admin: **Admin Portal > Companies** (add/edit/delete, logo upload, categories, collections, hiring flag, draft/published). Jobs link to a
+  company by company name; choose an existing name in the job editor. Run `npm run seed-demo` once to add 17 fictional, clearly labelled
+  demonstration companies; delete them in the Admin Portal when real companies are added.
+* Company logos are stored in `storage/logos` (outside the public folder) and served only through `/api/companies/<slug>/logo`.

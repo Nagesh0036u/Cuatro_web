@@ -154,6 +154,7 @@
 
   CT.on('admin-job-edit', () => view(async (app) => {
     const meta = await CT.api('GET', '/api/meta');
+    const [{ companies }, po] = await Promise.all([CT.api('GET', '/api/admin/companies'), CT.api('GET', '/api/meta/profile-options')]);
     const id = parseInt(CT.qs().get('id'), 10);
     const j = id ? (await CT.api('GET', `/api/admin/jobs/${id}`)).job : { status: 'draft' };
     const v = (k) => e(j[k] === null || j[k] === undefined ? '' : j[k]);
@@ -163,7 +164,8 @@
       <div class="cuatro-box"><form class="cuatro-form" id="job-form" novalidate><div class="cf-row">
         ${input('title', 'Job title', 'text', 'cf-col-12', 'required maxlength="150"')}
         <div class="cf-group cf-col-6"><label for="f-category_id">Category</label><select id="f-category_id" name="category_id" required><option value="">Select a category</option>${opts(meta.categories, j.category_id, 'id', 'name')}</select><div class="cf-error" data-error-for="category_id"></div></div>
-        ${input('company_name', 'Company name', 'text', 'cf-col-6', 'placeholder="Cuatro Tech Solutions"')}
+        ${input('company_name', 'Company name (pick an existing company so the job links to its profile)', 'text', 'cf-col-6', 'placeholder="Cuatro Tech Solutions" list="company-list"')}<datalist id="company-list">${companies.map((x) => `<option value="${e(x.name)}"></option>`).join('')}</datalist>
+        <div class="cf-group cf-col-6"><label for="f-department">Department</label><select id="f-department" name="department"><option value="">Automatic from the category</option>${Object.keys(po.functionalAreas).map((d) => `<option${d === j.department ? ' selected' : ''}>${e(d)}</option>`).join('')}</select><div class="cf-error" data-error-for="department"></div></div>
         ${input('location', 'Location', 'text', 'cf-col-4', 'required')}
         <div class="cf-group cf-col-4"><label for="f-employment_type">Employment type</label><select id="f-employment_type" name="employment_type">${opts(meta.employmentTypes, j.employment_type)}</select><div class="cf-error" data-error-for="employment_type"></div></div>
         <div class="cf-group cf-col-4"><label for="f-work_mode">Work mode</label><select id="f-work_mode" name="work_mode">${opts(meta.workModes, j.work_mode)}</select><div class="cf-error" data-error-for="work_mode"></div></div>
@@ -189,6 +191,88 @@
       const body = Object.assign({}, vals, { publish: mode === 'publish' });
       return id ? CT.api('PUT', `/api/admin/jobs/${id}`, body) : CT.api('POST', '/api/admin/jobs', body);
     }, (res) => { CT.toast('Job saved'); if (!id) location.href = `${P}/job-edit?id=${res.id}`; });
+  }));
+
+  // ------------------------------------------------------------------ companies
+  CT.on('admin-companies', () => view(async (app) => {
+    app.innerHTML = `${title('Company Management', 'Add companies, upload logos and choose which categories and collections they appear in.')}
+      <div class="cuatro-inline" style="margin-bottom:20px"><a class="ostech-btn" href="${P}/company-edit">Add company</a></div>
+      <form class="cuatro-toolbar" id="filters"><input type="search" name="q" placeholder="Search name or industry" aria-label="Search">
+        <select name="status" aria-label="Status"><option value="">All statuses</option><option value="published">Published</option><option value="draft">Draft</option></select></form>
+      <div class="cuatro-box" id="list"></div>`;
+    const form = document.getElementById('filters');
+    const load = async () => {
+      const p = new URLSearchParams(); ['q', 'status'].forEach((k) => { if (form[k].value) p.set(k, form[k].value); });
+      const { companies } = await CT.api('GET', '/api/admin/companies?' + p.toString());
+      const list = document.getElementById('list');
+      list.innerHTML = companies.length ? `<div class="cuatro-table-wrap"><table class="cuatro-table"><thead><tr><th>Company</th><th>Industry</th><th>Type</th><th>Status</th><th>Open jobs</th><th>Hiring</th><th>Actions</th></tr></thead><tbody>
+        ${companies.map((c) => `<tr><td><a href="${P}/company-edit?id=${c.id}">${e(c.name)}</a>${c.is_demo ? ' <span class="cuatro-badge cuatro-badge--demo">Demo</span>' : ''}<br><small class="cuatro-muted">${e(c.headquarters || '')}</small></td>
+          <td>${e(c.industry || '')}</td><td>${e(c.company_type)}</td><td>${CT.badge(c.status)}</td><td>${c.open_jobs}</td><td>${c.active_hiring || c.open_jobs ? 'Yes' : 'No'}</td>
+          <td><div class="cuatro-inline"><a class="cuatro-btn-link" href="${P}/company-edit?id=${c.id}">Edit</a>${c.status === 'published' ? `<a class="cuatro-btn-link" href="/company-details.html?slug=${e(c.slug)}" target="_blank" rel="noopener">View</a>` : ''}
+          <button class="cuatro-btn-link" data-del="${c.id}" data-name="${e(c.name)}" data-jobs="${c.total_jobs}">Delete</button></div></td></tr>`).join('')}</tbody></table></div>` : '<div class="cuatro-empty">No companies found.</div>';
+      list.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+        const jobs = Number(b.getAttribute('data-jobs'));
+        if (!confirm(`Delete ${b.getAttribute('data-name')}?` + (jobs ? ` Its ${jobs} job(s) will stay on the site without a company profile.` : ''))) return;
+        try { await CT.api('DELETE', `/api/admin/companies/${b.getAttribute('data-del')}${jobs ? '?force=true' : ''}`); CT.toast('Company deleted'); await load(); } catch (err) { CT.toast(err.message, true); }
+      }));
+    };
+    form.addEventListener('input', debounce(load)); form.addEventListener('change', load); form.addEventListener('submit', (ev) => { ev.preventDefault(); load(); });
+    await load();
+  }));
+
+  CT.on('admin-company-edit', () => view(async (app) => {
+    const m = await CT.api('GET', '/api/admin/companies/meta');
+    const id = parseInt(CT.qs().get('id'), 10);
+    const c = id ? (await CT.api('GET', `/api/admin/companies/${id}`)).company : { status: 'published', company_type: 'Other', locations: [], nature_of_business: [], tags: [], categories: [], collections: [] };
+    const val = (k) => e(c[k] === null || c[k] === undefined ? '' : c[k]);
+    const input = (k, label, type = 'text', col = 'cf-col-6', extra = '') => `<div class="cf-group ${col}"><label for="f-${k}">${label}</label><input id="f-${k}" name="${k}" type="${type}" value="${val(k)}" ${extra}><div class="cf-error" data-error-for="${k}"></div></div>`;
+    const sel = (k, label, list, cur, placeholder, col = 'cf-col-6') => `<div class="cf-group ${col}"><label for="f-${k}">${label}</label><select id="f-${k}" name="${k}">${placeholder ? `<option value="">${placeholder}</option>` : ''}${list.map((x) => `<option${x === cur ? ' selected' : ''}>${e(x)}</option>`).join('')}</select><div class="cf-error" data-error-for="${k}"></div></div>`;
+    const pills = (k, label, items, chosen) => `<div class="cf-group cf-col-12"><label>${label}</label><div class="cx-multi" data-multi="${k}">${items.map((it, i) => { const v = typeof it === 'string' ? it : it.slug; const t = typeof it === 'string' ? it : it.name; return `<label class="cx-pill" for="${k}-${i}"><input type="checkbox" id="${k}-${i}" value="${e(v)}"${chosen.includes(v) ? ' checked' : ''}><span>${e(t)}</span></label>`; }).join('')}</div><div class="cf-error" data-error-for="${k}"></div></div>`;
+    app.innerHTML = `${title(id ? 'Edit Company' : 'Add Company', id ? `${e(c.name)} ${CT.badge(c.status)} ${c.is_demo ? '<span class="cuatro-badge cuatro-badge--demo">Demonstration record</span>' : ''}` : 'New companies are published straight away unless you choose Draft.')}
+      ${id ? `<div class="cuatro-box"><h3>Logo</h3><div class="cuatro-inline"><div id="logo-box">${c.logo ? `<img src="${e(c.logo)}" alt="Current logo" class="cx-clogo cx-clogo--big">` : '<span class="cx-logo cx-logo--big" aria-hidden="true">' + e(String(c.name).slice(0, 2).toUpperCase()) + '</span>'}</div>
+        <div><input type="file" id="logo-file" accept=".png,.jpg,.jpeg,.webp" aria-label="Choose logo"> <button class="ostech-btn cuatro-btn-sm" type="button" id="logo-up">Upload logo</button> ${c.has_logo ? '<button class="cuatro-btn-link" type="button" id="logo-rm">Remove logo</button>' : ''}
+        <p class="cuatro-muted">PNG, JPG or WebP, up to 1 MB. Square images look best.</p><div class="cf-error" id="logo-err"></div></div></div></div>` : ''}
+      <div class="cuatro-box"><form class="cuatro-form" id="co-form" novalidate><div class="cf-row">
+        ${input('name', 'Company name', 'text', 'cf-col-6', 'required maxlength="150"')}
+        ${input('tagline', 'Tagline', 'text', 'cf-col-6', 'maxlength="160"')}
+        ${sel('industry', 'Industry', m.industries, c.industry, 'Select industry')}
+        ${sel('company_type', 'Company type', m.types, c.company_type)}
+        ${sel('company_size', 'Company size', m.sizes, c.company_size, 'Not specified')}
+        ${sel('headquarters', 'Headquarters', m.cities, c.headquarters, 'Not specified')}
+        ${input('website', 'Official website', 'url', 'cf-col-6', 'placeholder="https://example.com"')}
+        ${input('rating', 'Rating (0 to 5, leave empty if none)', 'number', 'cf-col-3', 'min="0" max="5" step="0.1"')}
+        ${sel('status', 'Status', ['published', 'draft'], c.status, '', 'cf-col-3')}
+        <div class="cf-group cf-col-12"><label for="f-description">Short description (shown on company cards)</label><textarea id="f-description" name="description" maxlength="1500" style="height:90px">${e(c.description || '')}</textarea><div class="cf-error" data-error-for="description"></div></div>
+        <div class="cf-group cf-col-12"><label for="f-about">About the company (profile page)</label><textarea id="f-about" name="about" maxlength="5000" style="height:150px">${e(c.about || '')}</textarea><div class="cf-error" data-error-for="about"></div></div>
+        <div class="cf-group cf-col-12"><label for="f-locations">Other office locations (hold Ctrl to choose several)</label><select id="f-locations" name="locations" multiple size="7">${m.cities.map((x) => `<option${(c.locations || []).includes(x) ? ' selected' : ''}>${e(x)}</option>`).join('')}</select><div class="cf-error" data-error-for="locations"></div></div>
+        ${pills('nature_of_business', 'Nature of business', m.nature, c.nature_of_business || [])}
+        ${pills('categories', 'Company categories', m.categories, c.categories || [])}
+        ${pills('collections', 'Collections (Top, IT, Fintech, Sponsored, Featured)', m.collections, c.collections || [])}
+        ${input('tags', 'Tags (comma separated, up to 10)', 'text', 'cf-col-9', 'maxlength="300"')}
+        <div class="cf-group cf-col-3"><label class="cx-check2" style="margin-top:34px"><input type="checkbox" name="active_hiring"${c.active_hiring ? ' checked' : ''}><span>Mark as actively hiring</span></label></div>
+      </div><div class="cf-status" role="status"></div>
+      <div class="cuatro-inline"><button class="ostech-btn" type="submit">${id ? 'Save changes' : 'Create company'}</button><a class="cuatro-btn-link" href="${P}/companies">Cancel</a></div></form></div>`;
+    document.getElementById('f-tags').value = (c.tags || []).join(', ');
+    const form = document.getElementById('co-form');
+    CT.bindForm(form, (v) => {
+      const body = Object.assign({}, v);
+      body.tags = String(v.tags || '').split(',').map((t) => t.trim()).filter(Boolean);
+      body.locations = Array.from(form.elements.locations.selectedOptions).map((o) => o.value);
+      ['nature_of_business', 'categories', 'collections'].forEach((k) => { body[k] = Array.from(form.querySelectorAll(`[data-multi="${k}"] input:checked`)).map((i) => i.value); });
+      body.rating = v.rating === '' ? null : v.rating;
+      return id ? CT.api('PUT', `/api/admin/companies/${id}`, body) : CT.api('POST', '/api/admin/companies', body);
+    }, (res) => { CT.toast('Company saved'); if (!id) location.href = `${P}/company-edit?id=${res.id}`; });
+    if (id) {
+      const err = document.getElementById('logo-err');
+      document.getElementById('logo-up').addEventListener('click', async () => {
+        err.textContent = ''; const f = document.getElementById('logo-file').files[0];
+        if (!f) { err.textContent = 'Choose an image first.'; return; }
+        const fd = new FormData(); fd.append('logo', f);
+        try { const r = await CT.api('POST', `/api/admin/companies/${id}/logo`, undefined, { formData: fd }); document.getElementById('logo-box').innerHTML = `<img src="${e(r.logo)}" alt="Current logo" class="cx-clogo cx-clogo--big">`; CT.toast('Logo uploaded'); } catch (er) { err.textContent = er.message; }
+      });
+      const rm = document.getElementById('logo-rm');
+      if (rm) rm.addEventListener('click', async () => { try { await CT.api('DELETE', `/api/admin/companies/${id}/logo`); CT.toast('Logo removed'); location.reload(); } catch (er) { err.textContent = er.message; } });
+    }
   }));
 
   // ------------------------------------------------------------------ candidates
