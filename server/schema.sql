@@ -272,3 +272,11 @@ CREATE TABLE IF NOT EXISTS company_collection_map (
   collection_id INTEGER NOT NULL REFERENCES company_collections(id) ON DELETE CASCADE,
   PRIMARY KEY (company_id, collection_id)
 );
+
+-- Google sign-in: one-time numbers that stop a stolen Google token from being replayed (bound to the browser session)
+CREATE TABLE IF NOT EXISTS google_nonces (
+  nonce_hash TEXT PRIMARY KEY,
+  session_hash TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);

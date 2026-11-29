@@ -318,6 +318,8 @@ function tail(p, scripts, { whatsapp = true } = {}) {
     <script src="${p}assets/js/ostech.js"></script>
     <!-- Cuatro js -->
     <script src="${p}assets/js/cuatro-core.js"></script>
+    <script src="${p}assets/js/cuatro-google.js"></script>
+    <script src="${p}assets/js/cuatro-authmodal.js"></script>
 ${scripts.map((s) => `    <script src="${p}assets/js/${s}"></script>`).join('\n')}
 </body>
 

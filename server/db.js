@@ -28,6 +28,7 @@ function migrate(conn) {
   addColumns(conn, 'student_profiles', PROFILE_COLUMNS, '002_profile_wizard');
   addColumns(conn, 'jobs', { department: 'TEXT' }, '003_company_discovery');
   seedCompanyReferenceData(conn);
+  require('./otp').migrate(conn); // one-time codes (phone verification, employer login)
   require('./moduleLoader').migrate(conn); // feature modules (server/modules/*)
 }
 

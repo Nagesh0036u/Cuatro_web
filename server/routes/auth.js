@@ -207,12 +207,13 @@ router.post('/student/login', sec.rateLimit('login', 20, 900), wrap((req, res) =
 router.post('/admin/login', sec.rateLimit('adminlogin', 20, 900), wrap((req, res) => login(req, res, 'admin')));
 
 // ---- Google sign-in -----------------------------------------------------------------------
-router.get('/google-config', (_req, res) => {
-  res.json({ enabled: google.enabled(), clientId: google.enabled() ? config.googleClientId : null });
+router.get('/google-config', sec.rateLimit('google-config', 60, 900), (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ enabled: google.enabled(), clientId: google.enabled() ? config.googleClientId : null, nonce: google.enabled() ? google.issueNonce(req) : null });
 });
 
 router.post('/google', sec.rateLimit('google', 30, 900), wrap(async (req, res) => {
-  const claims = await google.verifyIdToken(req.body && req.body.credential);
+  const claims = await google.verifyIdToken(req.body && req.body.credential, req);
   let user = db.get('SELECT * FROM users WHERE email = ?', claims.email);
   let isNew = false;
   if (user) {
