@@ -53,6 +53,7 @@ function createApp() {
   api.use('/auth', require('./routes/auth'));
   api.use('/student', require('./routes/student'));
   api.use('/admin', require('./routes/admin'));
+  require('./moduleLoader').mountApi(api);
   api.use((_req, _res, next) => next(new HttpError(404, 'Not found.')));
   app.use('/api', api);
 
@@ -95,6 +96,7 @@ function createApp() {
   portal('/student-portal', 'student-portal', 'student', ['login', 'register', 'forgot-password', 'reset-password']);
   portal('/admin-portal', 'admin-portal', 'admin', ['login']);
 
+  require('./moduleLoader').mountApp(app, { root, sendPage });
   // ---- 404 / errors ---------------------------------------------------------------------------
   app.use((req, res) => {
     if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Not found.' });

@@ -84,6 +84,7 @@ ${services.map((s) => `                                    <li><a href="${p}${s.
                                 </ul>
                             </li>
                             <li><a href="${p}companies.html">Companies</a></li>
+                            <li><a href="${p}career-tools.html">Career Tools</a></li>
                             <li class="dropdown">
                                 <a href="${p}careers.html">Careers at Cuatro</a>
                                 <ul class="sub-menu">
@@ -163,6 +164,8 @@ function footer(p) {
                                 <ul class="list-unstyled footer-widget__links">
                                     <li class="footer-widget__links__item"><a href="${p}about.html">About Us</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}companies.html">Companies</a></li>
+                                    <li class="footer-widget__links__item"><a href="${p}career-tools.html">Career Tools</a></li>
+                                    <li class="footer-widget__links__item"><a href="${p}employer-portal/login">For Employers</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}careers.html">Careers at Cuatro</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}student-portal/login">Job Seeker</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}faq.html">FAQ</a></li>
@@ -1352,6 +1355,9 @@ const adminNav = [
   ['applications', 'Applications', 'fa-briefcase'],
   ['jobs', 'Jobs', 'fa-list'],
   ['companies', 'Companies', 'fa-building'],
+  ['employers', 'Employers', 'fa-handshake'],
+  ['interview-questions', 'Interview Questions', 'fa-question-circle'],
+  ['resume-samples', 'Resume Samples', 'fa-file-alt'],
   ['candidates', 'Candidates', 'fa-users'],
   ['messages', 'Contact Messages', 'fa-envelope'],
   ['audit', 'Audit Log', 'fa-clipboard-list'],
@@ -1529,13 +1535,29 @@ ${field({ name: 'password', label: 'Password', type: 'password', required: true,
 }
 
 // ------------------------------------------------------------------------------------------------
-buildHome();
-buildAbout();
-buildServices();
-buildServiceDetails();
-buildContact();
-buildFaq();
-build404();
-buildCareers();
-buildPortals();
-console.log('Site pages generated.');
+// Feature modules put their page generators in tools/pages/<name>.js (module.exports = (kit) => { ... }).
+// "node tools/build-site.js --only=<name>" builds just that module's pages (used while a feature is under construction).
+const onlyArg = (process.argv.find((a) => a.startsWith('--only=')) || '').slice(7);
+function buildModulePages() {
+  const dir = path.join(__dirname, 'pages');
+  if (!fs.existsSync(dir)) return;
+  const kit = { page, pageHeader, portalPage, authPage, sidebar, secTitle, field, esc, company, LOGO, ICON, ROOT, studentNav, adminNav };
+  fs.readdirSync(dir).filter((f) => f.endsWith('.js')).sort().forEach((f) => {
+    const name = f.slice(0, -3);
+    if (onlyArg && onlyArg !== name) return;
+    require(path.join(dir, f))(kit);
+  });
+}
+if (!onlyArg) {
+  buildHome();
+  buildAbout();
+  buildServices();
+  buildServiceDetails();
+  buildContact();
+  buildFaq();
+  build404();
+  buildCareers();
+  buildPortals();
+}
+buildModulePages();
+console.log(onlyArg ? `Pages generated for module "${onlyArg}".` : 'Site pages generated.');

@@ -28,6 +28,7 @@ function migrate(conn) {
   addColumns(conn, 'student_profiles', PROFILE_COLUMNS, '002_profile_wizard');
   addColumns(conn, 'jobs', { department: 'TEXT' }, '003_company_discovery');
   seedCompanyReferenceData(conn);
+  require('./moduleLoader').migrate(conn); // feature modules (server/modules/*)
 }
 
 /** Fixed reference lists (company categories and collections), the official Cuatro company record and job departments. */
