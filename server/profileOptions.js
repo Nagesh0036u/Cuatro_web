@@ -142,6 +142,13 @@ function cityTerms(name) {
   return [...terms].filter(Boolean);
 }
 
+/** One stable key per city, whatever the spelling ("Bengaluru" and "Bangalore" give the same key). */
+function cityKey(name) {
+  const base = String(name || '').toLowerCase().replace(/\s*\(.*\)\s*$/, '').trim();
+  const g = CITY_ALIASES.find((grp) => grp.includes(base));
+  return g ? g[0] : base;
+}
+
 function all() {
   const { EMPLOYMENT_TYPES, WORK_MODES } = require('./categories');
   return {
@@ -155,6 +162,6 @@ function all() {
 }
 
 module.exports = {
-  cityTerms, GENDERS, COUNTRY_CODES, TOP_CITIES, ALL_CITIES, FUNCTIONAL_AREAS, TOTAL_EXPERIENCE, EXPERIENCE_YEARS, HIGHEST_QUALIFICATIONS,
+  cityKey, cityTerms, GENDERS, COUNTRY_CODES, TOP_CITIES, ALL_CITIES, FUNCTIONAL_AREAS, TOTAL_EXPERIENCE, EXPERIENCE_YEARS, HIGHEST_QUALIFICATIONS,
   UG_DEGREES, PG_DEGREES, DOCTORATES, INDUSTRIES, NOTICE_PERIODS, EXPECTED_SALARY, GRADUATION_YEARS, MONTHS, all
 };

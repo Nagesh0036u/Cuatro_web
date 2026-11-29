@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const dns = require('dns').promises;
 const { sendMail, smtpConfigured } = require('../mailer');
 const opts = require('../profileOptions');
+const google = require('../google');
 const multer = require('multer');
 const { detectType, extractText } = require('../resumeParser');
 const { extractSkills } = require('../skills');
@@ -204,6 +205,36 @@ async function login(req, res, role) {
 
 router.post('/student/login', sec.rateLimit('login', 20, 900), wrap((req, res) => login(req, res, 'student')));
 router.post('/admin/login', sec.rateLimit('adminlogin', 20, 900), wrap((req, res) => login(req, res, 'admin')));
+
+// ---- Google sign-in -----------------------------------------------------------------------
+router.get('/google-config', (_req, res) => {
+  res.json({ enabled: google.enabled(), clientId: google.enabled() ? config.googleClientId : null });
+});
+
+router.post('/google', sec.rateLimit('google', 30, 900), wrap(async (req, res) => {
+  const claims = await google.verifyIdToken(req.body && req.body.credential);
+  let user = db.get('SELECT * FROM users WHERE email = ?', claims.email);
+  let isNew = false;
+  if (user) {
+    if (user.role !== 'student') throw new HttpError(403, 'This email belongs to an administrator. Please use the Admin Portal login.');
+    if (!user.is_active) throw new HttpError(403, 'This account has been disabled. Please contact support.');
+  } else {
+    isNew = true;
+    // a random password nobody knows: the student can set one later with "Forgot password?"
+    const hash = await sec.hashPassword(sec.randomToken(24) + 'Aa1');
+    user = db.transaction(() => {
+      const r = db.run("INSERT INTO users (full_name, email, password_hash, role) VALUES (?,?,?,'student')", claims.name, claims.email, hash);
+      const uid = Number(r.lastInsertRowid);
+      const p = db.run('INSERT INTO student_profiles (user_id, onboarding_step) VALUES (?, 1)', uid);
+      notify(Number(p.lastInsertRowid), 'Registration completed',
+        'Welcome to Cuatro Careers. Complete your experience and education details to get matching job offers.', '/student-portal/complete-profile');
+      return db.get('SELECT * FROM users WHERE id = ?', uid);
+    });
+  }
+  if (req.session) sec.destroySession(req, res);
+  const session = sec.createSession(res, user);
+  res.json({ ok: true, isNew, csrfToken: session.csrf_token, user: userPayload(user) });
+}));
 
 router.post('/logout', (req, res) => {
   sec.destroySession(req, res);

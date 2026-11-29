@@ -83,6 +83,7 @@ function navMenu(p) {
 ${services.map((s) => `                                    <li><a href="${p}${s.slug}">${s.title}</a></li>`).join('\n')}
                                 </ul>
                             </li>
+                            <li><a href="${p}companies.html">Companies</a></li>
                             <li class="dropdown">
                                 <a href="${p}careers.html">Careers at Cuatro</a>
                                 <ul class="sub-menu">
@@ -161,6 +162,7 @@ function footer(p) {
                                 <h2 class="footer-widget__title">Links</h2>
                                 <ul class="list-unstyled footer-widget__links">
                                     <li class="footer-widget__links__item"><a href="${p}about.html">About Us</a></li>
+                                    <li class="footer-widget__links__item"><a href="${p}companies.html">Companies</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}careers.html">Careers at Cuatro</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}student-portal/login">Job Seeker</a></li>
                                     <li class="footer-widget__links__item"><a href="${p}faq.html">FAQ</a></li>
@@ -310,7 +312,7 @@ ${scripts.map((s) => `    <script src="${p}assets/js/${s}"></script>`).join('\n'
 `;
 }
 
-const BANNERS = { "About us": "about", Services: "services", "HR Services": "hr", "Database Management": "database", "Digital Marketing": "marketing", "UI/UX Design": "uiux", "Product Development": "product", "Careers at Cuatro": "careers", "Job Details": "job", Contact: "contact", "our faqs": "faq" };
+const BANNERS = { "About us": "about", Services: "services", "HR Services": "hr", "Database Management": "database", "Digital Marketing": "marketing", "UI/UX Design": "uiux", "Product Development": "product", "Careers at Cuatro": "careers", "Job Details": "job", "Explore Companies": "careers", "Company Profile": "job", Contact: "contact", "our faqs": "faq" };
 function bannerFor(title, crumbs) {
   if (BANNERS[title]) return `assets/images/backgrounds/banners/banner-${BANNERS[title]}.jpg`;
   const first = crumbs[0] && crumbs[0].label;
@@ -1285,6 +1287,50 @@ function buildCareers() {
         </section>
 `;
   page({ file: 'job-details.html', title: 'Job Details', desc: 'Job details at Cuatro Tech Solutions.', body: detailBody, scripts: ['cuatro-careers.js'], dataPage: 'job-details' });
+
+  // ---- company discovery -------------------------------------------------------------------------
+  const companiesBody = `${pageHeader('Explore Companies', [{ label: 'Companies' }], p)}
+        <section class="cuatro-section cx-co">
+            <div class="container">
+                <form class="cx-co-search" id="co-search" role="search">
+                    <label class="cx-sr" for="co-q">Search companies</label>
+                    <input type="search" id="co-q" name="q" placeholder="Search companies, industries or skills" autocomplete="off">
+                    <button type="submit" class="ostech-btn">Search</button>
+                </form>
+
+                <div id="co-landing">
+                    <section class="cx-co-sec"><h3 class="cx-co-h">Explore Categories</h3><div class="cx-co-cats" id="co-cats" role="list"></div></section>
+                    <section class="cx-co-sec"><h3 class="cx-co-h">Explore Collections</h3>
+                        <div class="cx-co-tabs" id="co-col-tabs" role="tablist" aria-label="Company collections"></div>
+                        <div class="row gutter-y-30" id="co-col-grid" aria-live="polite"></div>
+                        <p class="cx-co-more"><a href="#" id="co-col-all" class="cx-link">View all companies in this collection &rarr;</a></p></section>
+                    <section class="cx-co-sec" id="co-reco-wrap" hidden><h3 class="cx-co-h">Recommended for you</h3><p class="cuatro-muted" id="co-reco-note"></p><div class="row gutter-y-30" id="co-reco"></div></section>
+                    <section class="cx-co-sec"><h3 class="cx-co-h">Company Category Overview</h3><div class="cx-co-overview" id="co-overview"></div></section>
+                </div>
+
+                <div id="co-list-view" hidden>
+                    <div class="cx-co-head"><div><a href="#" id="co-back" class="cx-link">&larr; Explore companies</a><h3 class="cx-co-h" id="co-title">All companies</h3></div>
+                        <div class="cx-co-tools"><button type="button" class="cx-filter-toggle cx-co-filterbtn" id="co-filter-open" aria-controls="co-filters"><span>Filters</span> <b id="co-filter-count" hidden>0</b></button>
+                            <label class="cx-sr" for="co-sort">Sort companies</label>
+                            <select id="co-sort"><option value="">Best match</option><option value="name">Name A-Z</option><option value="rating">Highest rated</option><option value="jobs">Most open jobs</option></select></div></div>
+                    <div class="row gutter-y-30">
+                        <div class="col-lg-3"><div class="cx-drawer-overlay" id="co-overlay" hidden></div>
+                            <aside class="cx-co-filters" id="co-filters" aria-label="Company filters"><div class="cx-co-filters__head"><strong>Filters</strong><button type="button" class="cx-clear" id="co-clear">Clear all</button><button type="button" class="cx-co-close" id="co-filter-close" aria-label="Close filters">&times;</button></div><div id="co-filter-body"></div></aside></div>
+                        <div class="col-lg-9"><p id="co-count" class="cuatro-muted" aria-live="polite">Loading companies...</p><div class="cx-active" id="co-active"></div>
+                            <div class="row gutter-y-30" id="co-grid"></div><nav class="cuatro-pagination" id="co-pager" aria-label="Company pages"></nav></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+`;
+  page({ file: 'companies.html', title: 'Explore Companies', desc: 'Discover companies, explore their profiles and find who is hiring.', body: companiesBody, scripts: ['cuatro-companies.js'], dataPage: 'companies' });
+
+  const companyBody = `${pageHeader('Company Profile', [{ href: 'companies.html', label: 'Companies' }, { label: 'Company Profile' }], p)}
+        <section class="cuatro-section cx-co">
+            <div class="container"><div id="co-detail" aria-live="polite"><p class="cuatro-muted">Loading company...</p></div></div>
+        </section>
+`;
+  page({ file: 'company-details.html', title: 'Company Profile', desc: 'Company profile and open jobs.', body: companyBody, scripts: ['cuatro-companies.js'], dataPage: 'company-details' });
 }
 
 // ------------------------------------------------------------------------------------------------

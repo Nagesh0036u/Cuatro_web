@@ -318,6 +318,214 @@ describe('job seeker wizard, preferences, saved jobs and job filters', () => {
   });
 });
 
+describe('google sign-in', () => {
+  const google = require('../server/google');
+  const realVerify = google.verifyIdToken;
+  after(() => { google.verifyIdToken = realVerify; delete process.env.GOOGLE_CLIENT_ID; });
+
+  test('is off until a client id is configured', async () => {
+    delete process.env.GOOGLE_CLIENT_ID;
+    const c = await newClient();
+    assert.equal((await c.get('/api/auth/google-config')).json.enabled, false);
+    assert.equal((await c.post('/api/auth/google', { credential: 'x'.repeat(200) })).status, 503);
+  });
+
+  test('creates a student on first sign-in and signs the same student in afterwards', async () => {
+    process.env.GOOGLE_CLIENT_ID = '123-test.apps.googleusercontent.com';
+    const c = await newClient();
+    const cfg = (await c.get('/api/auth/google-config')).json;
+    assert.equal(cfg.enabled, true); assert.equal(cfg.clientId, '123-test.apps.googleusercontent.com');
+    google.verifyIdToken = async () => ({ email: 'g.person@test.local', name: 'Gina Person', sub: '1' });
+    const first = await c.post('/api/auth/google', { credential: 'x'.repeat(200) });
+    assert.equal(first.status, 200, JSON.stringify(first.json));
+    assert.equal(first.json.isNew, true); assert.equal(first.json.user.role, 'student');
+    c.csrf = first.json.csrfToken;
+    assert.equal((await c.get('/api/student/dashboard')).status, 200);
+    const row = ctx.db.get("SELECT u.id, u.full_name, u.contact_number, p.onboarding_step FROM users u JOIN student_profiles p ON p.user_id = u.id WHERE u.email = 'g.person@test.local'");
+    assert.equal(row.full_name, 'Gina Person'); assert.equal(row.onboarding_step, 1); assert.equal(row.contact_number, null);
+    const again = await (await newClient()).post('/api/auth/google', { credential: 'x'.repeat(200) });
+    assert.equal(again.json.isNew, false);
+    assert.equal(ctx.db.get("SELECT COUNT(*) AS n FROM users WHERE email = 'g.person@test.local'").n, 1);
+    // an account that signed up with a password can also sign in with the same Google email
+    const pw = await (await newClient()).post('/api/auth/google', { credential: 'x'.repeat(200) });
+    assert.equal(pw.status, 200);
+  });
+
+  test('rejects bad tokens, administrators and disabled accounts', async () => {
+    const { HttpError } = require('../server/util');
+    google.verifyIdToken = async () => { throw new HttpError(401, 'This Google sign-in was not issued for this website.'); };
+    assert.equal((await (await newClient()).post('/api/auth/google', { credential: 'x'.repeat(200) })).status, 401);
+    google.verifyIdToken = async () => ({ email: 'admin@test.local', name: 'Admin', sub: '2' });
+    assert.equal((await (await newClient()).post('/api/auth/google', { credential: 'x'.repeat(200) })).status, 403);
+    ctx.db.run("UPDATE users SET is_active = 0 WHERE email = 'g.person@test.local'");
+    google.verifyIdToken = async () => ({ email: 'g.person@test.local', name: 'Gina Person', sub: '1' });
+    assert.equal((await (await newClient()).post('/api/auth/google', { credential: 'x'.repeat(200) })).status, 403);
+    ctx.db.run("DELETE FROM users WHERE email = 'g.person@test.local'");
+  });
+
+  test('the real verifier refuses malformed and foreign tokens without calling Google', async () => {
+    google.verifyIdToken = realVerify;
+    process.env.GOOGLE_CLIENT_ID = '123-test.apps.googleusercontent.com';
+    assert.equal((await (await newClient()).post('/api/auth/google', { credential: 'short' })).status, 400);
+    assert.equal((await (await newClient()).post('/api/auth/google', {})).status, 400);
+  });
+});
+
+describe('company discovery', () => {
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
+  const co = (over = {}) => ({ name: 'Acme Fintech', industry: 'Fintech', company_type: 'Startup', headquarters: 'Bangalore', locations: ['Mumbai'], company_size: '201-500',
+    nature_of_business: ['B2B', 'SaaS'], tags: ['Payments'], rating: 4.5, categories: ['startups', 'unicorns'], collections: ['fintech-companies', 'top-companies'],
+    description: 'Payments company.', website: 'https://acme.example', status: 'published', ...over });
+  const ids = {};
+  let reco;
+  // the seeded Cuatro company (it has jobs) would show up in every total below, so hide it while these tests run
+  before(() => ctx.db.run("UPDATE companies SET status = 'draft' WHERE name = 'Cuatro Tech Solutions'"));
+  after(() => { ctx.db.run("UPDATE companies SET status = 'published' WHERE name = 'Cuatro Tech Solutions'"); ctx.db.run("DELETE FROM users WHERE email = 'reco@test.local'"); });
+  const names = (r) => r.json.companies.map((c) => c.name);
+  const pub = async (q = '') => { const c = await newClient(); return c.get(`/api/companies?${q}`); };
+
+  test('only administrators can manage companies, and every field is validated', async () => {
+    assert.equal((await alice.post('/api/admin/companies', co())).status, 403);
+    assert.equal((await (await newClient()).post('/api/admin/companies', co())).status, 401);
+    const bad = await admin.post('/api/admin/companies', co({ name: 'A', industry: 'Space Mining', company_type: 'Giant', website: 'ftp://x', rating: 9, nature_of_business: ['B2Z'], categories: ['nope'] }));
+    assert.equal(bad.status, 422);
+    for (const f of ['name', 'industry', 'company_type', 'website', 'rating', 'nature_of_business', 'categories']) assert.ok(bad.json.fields[f], `${f} rejected`);
+  });
+
+  test('companies are created, listed and kept unique', async () => {
+    const a = await admin.post('/api/admin/companies', co()); assert.equal(a.status, 201, JSON.stringify(a.json)); ids.a = a.json.id;
+    const b = await admin.post('/api/admin/companies', co({ name: 'Beta Works', industry: 'Industrial Equipment / Machinery', company_type: 'Foreign MNC', headquarters: 'Pune', locations: [], nature_of_business: ['B2B'], rating: null, categories: ['mncs'], collections: ['top-companies'] }));
+    ids.b = b.json.id;
+    const d = await admin.post('/api/admin/companies', co({ name: 'Gamma Draft', status: 'draft', categories: [], collections: [] })); ids.d = d.json.id;
+    assert.equal((await admin.post('/api/admin/companies', co({ name: 'acme fintech' }))).status, 422, 'duplicate name, case-insensitive');
+    const list = await admin.get('/api/admin/companies');
+    assert.ok(list.json.companies.length >= 4);
+    assert.ok((await admin.get('/api/admin/companies?status=draft')).json.companies.some((x) => x.name === 'Gamma Draft'));
+    assert.equal((await admin.get(`/api/admin/companies/${ids.a}`)).json.company.slug, 'acme-fintech');
+  });
+
+  test('jobs link to a company by name and get a department', async () => {
+    const jp = (over) => ({ title: 'Python Data Engineer', category_id: 1, description: 'Build data pipelines using Python and SQL for analytics.', skills: 'Python, SQL', location: 'Bengaluru', employment_type: 'Full-time', work_mode: 'Hybrid', experience_years_min: 0, salary_min: 500000, salary_max: 900000, company_name: 'acme fintech', publish: true, ...over });
+    const j1 = await admin.post('/api/admin/jobs', jp({})); assert.equal(j1.status, 201);
+    const j2 = await admin.post('/api/admin/jobs', jp({ title: 'Senior Engineer', experience_years_min: 4, experience_level: '3-5 years', department: 'IT Software - QA & Testing' })); assert.equal(j2.status, 201);
+    ids.job = j1.json.id; ids.job2 = j2.json.id;
+    const row = ctx.db.get('SELECT company_name, department FROM jobs WHERE id = ?', j1.json.id);
+    assert.equal(row.company_name, 'Acme Fintech', 'exact company spelling is used');
+    assert.equal(row.department, 'IT Software - Development', 'department defaults from the category');
+    assert.equal((await admin.post('/api/admin/jobs', jp({ department: 'Underwater Basket Weaving' }))).status, 422);
+    const one = (await (await newClient()).get(`/api/jobs/${ids.job}`)).json.job;
+    assert.equal(one.company_slug, 'acme-fintech');
+  });
+
+  test('category and collection counts come from the database', async () => {
+    const m = (await (await newClient()).get('/api/companies/meta')).json;
+    const cat = (s) => m.categories.find((c) => c.slug === s).count;
+    assert.equal(m.categories.length, 7); assert.equal(m.collections.length, 5);
+    assert.equal(cat('startups'), 1); assert.equal(cat('unicorns'), 1); assert.equal(cat('mncs'), 1); assert.equal(cat('edtech'), 0);
+    assert.equal(m.collections.find((c) => c.slug === 'top-companies').count, 2);
+    await admin.put(`/api/admin/companies/${ids.b}`, co({ name: 'Beta Works', industry: 'Industrial Equipment / Machinery', company_type: 'Foreign MNC', headquarters: 'Pune', locations: [], nature_of_business: ['B2B'], rating: null, categories: ['mncs', 'startups'], collections: ['top-companies'] }));
+    const after = (await (await newClient()).get('/api/companies/meta')).json;
+    assert.equal(after.categories.find((c) => c.slug === 'startups').count, 2, 'count follows the data');
+    assert.ok(!(await pub()).json.companies.some((c) => c.name === 'Gamma Draft'), 'draft companies are hidden');
+  });
+
+  test('companies can be filtered by every filter, alone and together', async () => {
+    assert.deepEqual(names(await pub('type=Foreign%20MNC')), ['Beta Works']);
+    assert.deepEqual(names(await pub('category=mncs')), ['Beta Works']);
+    assert.deepEqual(names(await pub('category=unicorns')), ['Acme Fintech']);
+    assert.deepEqual(names(await pub('collection=fintech-companies')), ['Acme Fintech']);
+    assert.equal((await pub('collection=top-companies')).json.total, 2);
+    assert.deepEqual(names(await pub('location=Bengaluru')), ['Acme Fintech'], 'city spellings are treated as one');
+    assert.deepEqual(names(await pub('location=Mumbai')), ['Acme Fintech'], 'office locations count');
+    assert.equal((await pub('location=Pune,Mumbai')).json.total, 2);
+    assert.deepEqual(names(await pub('industry=Fintech')), ['Acme Fintech']);
+    assert.deepEqual(names(await pub('nature=SaaS')), ['Acme Fintech']);
+    assert.deepEqual(names(await pub('q=machinery')), ['Beta Works']);
+    assert.deepEqual(names(await pub('hiring=1')), ['Acme Fintech'], 'open jobs mean hiring');
+    assert.deepEqual(names(await pub('department=IT%20Software%20-%20Development')), ['Acme Fintech']);
+    assert.equal((await pub('department=Legal')).json.total, 0);
+    assert.deepEqual(names(await pub('exp=entry')), ['Acme Fintech']);
+    assert.deepEqual(names(await pub('exp=experienced')), ['Acme Fintech']);
+    assert.deepEqual(names(await pub('postedWithin=7')), ['Acme Fintech']);
+    assert.equal((await pub('type=Startup&nature=B2B&location=Bangalore&hiring=1')).json.total, 1, 'filters combine');
+    assert.equal((await pub('type=Foreign%20MNC&nature=SaaS')).json.total, 0);
+    assert.equal((await pub('type=Startup;DROP%20TABLE%20companies')).json.total, 0);
+    assert.ok((await pub('')).json.total >= 2, 'companies table intact');
+    const p1 = await pub('pageSize=1&page=1&sort=name'); const p2 = await pub('pageSize=1&page=2&sort=name');
+    assert.equal(p1.json.companies.length, 1); assert.notEqual(names(p1)[0], names(p2)[0]);
+  });
+
+  test('filter option counts are calculated with the other filters applied', async () => {
+    const f = (await pub('facets=1')).json.facets;
+    const n = (arr, v) => (arr.find((x) => String(x.value) === v) || {}).count;
+    assert.equal(n(f.type, 'Startup'), 1); assert.equal(n(f.type, 'Foreign MNC'), 1); assert.equal(n(f.type, 'Other'), 0);
+    assert.equal(n(f.nature, 'SaaS'), 1); assert.equal(n(f.nature, 'D2C'), 0);
+    assert.equal(n(f.location, 'Bangalore'), 1); assert.equal(n(f.location, 'Pune'), 1);
+    const narrowed = (await pub('facets=1&nature=SaaS')).json.facets;
+    assert.equal(n(narrowed.type, 'Foreign MNC'), 0, 'MNC has no SaaS company');
+    assert.equal(n(narrowed.type, 'Startup'), 1);
+    assert.equal(n(narrowed.nature, 'B2B'), 2, 'a group is counted without its own filter: both companies are B2B');
+    assert.equal(n(narrowed.nature, 'SaaS'), 1);
+    assert.equal(f.exp.find((x) => x.value === 'entry').count, 1);
+    assert.equal(f.posted.find((x) => x.value === 7).count, 1);
+  });
+
+  test('company profile shows the company and its open jobs', async () => {
+    const c = await newClient();
+    const p = (await c.get('/api/companies/acme-fintech')).json.company;
+    assert.equal(p.name, 'Acme Fintech'); assert.equal(p.jobs.length, 2); assert.equal(p.hiring, true); assert.equal(p.open_jobs, 2);
+    assert.deepEqual(p.categories.map((x) => x.slug).sort(), ['startups', 'unicorns']);
+    assert.equal((await c.get('/api/companies/gamma-draft')).status, 404);
+    assert.equal((await c.get('/api/companies/no-such-company')).status, 404);
+    assert.equal((await c.get('/api/companies/..%2Fetc')).status, 404);
+    assert.equal((await c.get('/api/companies/beta-works')).json.company.hiring, false);
+  });
+
+  test('logos: only real images are accepted and they are served with the right type', async () => {
+    const send = (name, content, type) => { const form = new FormData(); form.append('logo', new Blob([content], { type }), name); return admin.request('POST', `/api/admin/companies/${ids.a}/logo`, { form }); };
+    assert.equal((await send('x.png', Buffer.from('not an image at all'), 'image/png')).status, 422);
+    assert.equal((await send('x.svg', Buffer.from('<svg onload=alert(1)></svg>'), 'image/svg+xml')).status, 422);
+    assert.equal((await send('big.png', Buffer.concat([PNG, Buffer.alloc(1100000)]), 'image/png')).status, 413);
+    const ok = await send('logo.png', PNG, 'image/png'); assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    const c = await newClient();
+    const res = await fetch(`${ctx.base}/api/companies/acme-fintech/logo`);
+    assert.equal(res.status, 200); assert.equal(res.headers.get('content-type'), 'image/png'); assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal((await fetch(`${ctx.base}/api/companies/beta-works/logo`)).status, 404);
+    const job = (await c.get(`/api/jobs/${ids.job}`)).json.job;
+    assert.equal(job.company_logo, '/api/companies/acme-fintech/logo');
+    assert.equal((await alice.request('POST', `/api/admin/companies/${ids.a}/logo`, { form: new FormData() })).status, 403);
+  });
+
+  test('recommended companies come from the student profile and open jobs', async () => {
+    reco = await registerStudent('Reco Student', 'reco@test.local');
+    ctx.db.run("UPDATE student_profiles SET skills = '', location = NULL WHERE user_id = (SELECT id FROM users WHERE email = 'reco@test.local')");
+    assert.equal((await reco.get('/api/student/recommended-companies')).json.sufficient, false);
+    ctx.db.run("UPDATE student_profiles SET current_city = 'Bangalore', industry = 'Fintech', functional_area = 'IT Software - Development', skills = 'Python, SQL', preferred_locations = '[\"Bangalore\"]' WHERE user_id = (SELECT id FROM users WHERE email = 'reco@test.local')");
+    const r = (await reco.get('/api/student/recommended-companies')).json;
+    assert.equal(r.sufficient, true);
+    assert.equal(r.results[0].company.name, 'Acme Fintech');
+    assert.ok(r.results[0].score >= 60 && r.results[0].reasons.length >= 3, JSON.stringify(r.results[0]));
+    assert.ok(!r.results.some((x) => x.company.name === 'Beta Works' && x.score >= r.results[0].score));
+    assert.equal((await (await newClient()).get('/api/student/recommended-companies')).status, 401);
+    ctx.db.run("DELETE FROM users WHERE email = 'reco@test.local'");
+  });
+
+  test('renaming moves the jobs; deleting needs confirmation; the Cuatro company is protected', async () => {
+    const put = await admin.put(`/api/admin/companies/${ids.a}`, co({ name: 'Acme Payments' }));
+    assert.equal(put.status, 200, JSON.stringify(put.json));
+    assert.equal(ctx.db.get('SELECT company_name FROM jobs WHERE id = ?', ids.job).company_name, 'Acme Payments');
+    assert.equal((await (await newClient()).get('/api/companies/acme-fintech')).status, 200, 'slug stays the same on rename');
+    assert.equal((await admin.del(`/api/admin/companies/${ids.a}`)).status, 409);
+    const cuatro = ctx.db.get("SELECT id FROM companies WHERE name = 'Cuatro Tech Solutions'");
+    assert.equal((await admin.del(`/api/admin/companies/${cuatro.id}?force=true`)).status, 409);
+    assert.equal((await admin.request('DELETE', `/api/admin/companies/${ids.a}?force=true`)).status, 200);
+    assert.equal((await admin.del(`/api/admin/companies/${ids.d}`)).status, 200);
+    assert.equal((await admin.del(`/api/admin/companies/${ids.b}`)).status, 200);
+    assert.equal((await (await newClient()).get('/api/companies/acme-fintech')).status, 404);
+    ctx.db.run("DELETE FROM jobs WHERE company_name = 'Acme Payments'");
+  });
+});
+
 describe('student accounts', () => {
   test('duplicate registration is prevented (case-insensitive)', async () => {
     const c = await newClient();

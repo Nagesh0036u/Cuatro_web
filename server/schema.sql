@@ -227,3 +227,48 @@ CREATE TABLE IF NOT EXISTS saved_jobs (
   UNIQUE (student_id, job_id)
 );
 CREATE INDEX IF NOT EXISTS idx_saved_jobs_student ON saved_jobs(student_id);
+
+-- Company discovery -------------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS companies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,   -- jobs.company_name is matched against this
+  slug TEXT NOT NULL UNIQUE,
+  logo_file TEXT,                             -- random file name in storage/logos (never user supplied)
+  tagline TEXT,
+  description TEXT NOT NULL DEFAULT '',
+  about TEXT,
+  industry TEXT,
+  company_type TEXT NOT NULL DEFAULT 'Other' CHECK (company_type IN ('Startup','Corporate','Foreign MNC','Other')),
+  company_size TEXT,
+  headquarters TEXT,
+  locations TEXT NOT NULL DEFAULT '[]',       -- JSON array of cities
+  website TEXT,
+  nature_of_business TEXT NOT NULL DEFAULT '[]', -- JSON array: B2B, B2C, SaaS, PaaS, D2C
+  tags TEXT NOT NULL DEFAULT '[]',            -- JSON array
+  rating REAL CHECK (rating IS NULL OR (rating >= 0 AND rating <= 5)),
+  active_hiring INTEGER NOT NULL DEFAULT 0,   -- admin flag; a company with open jobs is "hiring" automatically
+  status TEXT NOT NULL DEFAULT 'published' CHECK (status IN ('draft','published')),
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_companies_status ON companies(status);
+
+CREATE TABLE IF NOT EXISTS company_categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, short_name TEXT NOT NULL, icon TEXT, description TEXT, sort_order INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS company_category_map (
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  category_id INTEGER NOT NULL REFERENCES company_categories(id) ON DELETE CASCADE,
+  PRIMARY KEY (company_id, category_id)
+);
+CREATE TABLE IF NOT EXISTS company_collections (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL UNIQUE, name TEXT NOT NULL, description TEXT, sort_order INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS company_collection_map (
+  company_id INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  collection_id INTEGER NOT NULL REFERENCES company_collections(id) ON DELETE CASCADE,
+  PRIMARY KEY (company_id, collection_id)
+);

@@ -12,6 +12,7 @@ const { JOB_SELECT, jobView, notify, STATUS_INFO } = require('../services');
 
 const router = express.Router();
 router.use(sec.requireAdmin);
+router.use('/companies', require('./adminCompanies'));
 
 // ---- overview ------------------------------------------------------------------------------
 router.get('/overview', (_req, res) => {
@@ -66,6 +67,7 @@ function parseJob(body) {
     .str('title', 'Job title', { min: 3, max: 150 })
     .int('category_id', 'Category', { min: 1, required: true })
     .str('company_name', 'Company name', { max: 150, required: false })
+    .oneOf('department', 'Department', Object.keys(require('../profileOptions').FUNCTIONAL_AREAS), { required: false })
     .str('description', 'Job description', { min: 20, max: 8000 })
     .str('short_description', 'Short description', { max: 300, required: false })
     .str('responsibilities', 'Responsibilities', { max: 5000, required: false })
@@ -88,6 +90,14 @@ function parseJob(body) {
     throw new HttpError(422, 'Please correct the highlighted fields.', { salary_max: 'Maximum salary must be greater than the minimum.' });
   }
   v.company_name = v.company_name || 'Cuatro Tech Solutions';
+  // use the exact spelling of an existing company so the job links to its profile
+  const known = db.get('SELECT name FROM companies WHERE name = ?', v.company_name);
+  if (known) v.company_name = known.name;
+  // the department defaults from the job category
+  if (!v.department) {
+    const cat = db.get('SELECT name FROM categories WHERE id = ?', v.category_id);
+    v.department = (cat && require('../companyData').CATEGORY_DEPARTMENT[cat.name]) || 'Other';
+  }
   return v;
 }
 
@@ -95,11 +105,11 @@ router.post('/jobs', wrap((req, res) => {
   const v = parseJob(req.body);
   const publish = req.body.publish === true || req.body.publish === 'true';
   const r = db.run(
-    `INSERT INTO jobs (title, category_id, company_name, description, short_description, responsibilities, skills, qualifications,
+    `INSERT INTO jobs (title, category_id, company_name, department, description, short_description, responsibilities, skills, qualifications,
        experience_level, experience_years_min, location, employment_type, work_mode, salary_min, salary_max, salary_text,
        status, posted_at, deadline, created_by, is_demo)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${publish ? "datetime('now')" : 'NULL'},?,?,0)`,
-    v.title, v.category_id, v.company_name, v.description, v.short_description, v.responsibilities, v.skills, v.qualifications,
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${publish ? "datetime('now')" : 'NULL'},?,?,0)`,
+    v.title, v.category_id, v.company_name, v.department, v.description, v.short_description, v.responsibilities, v.skills, v.qualifications,
     v.experience_level || null, v.experience_years_min, v.location, v.employment_type, v.work_mode, v.salary_min, v.salary_max, v.salary_text,
     publish ? 'published' : 'draft', v.deadline, req.user.id);
   const id = Number(r.lastInsertRowid);
@@ -112,10 +122,10 @@ router.put('/jobs/:id', wrap((req, res) => {
   if (!db.get('SELECT 1 AS x FROM jobs WHERE id = ?', id)) throw new HttpError(404, 'Job not found.');
   const v = parseJob(req.body);
   db.run(
-    `UPDATE jobs SET title=?, category_id=?, company_name=?, description=?, short_description=?, responsibilities=?, skills=?, qualifications=?,
+    `UPDATE jobs SET title=?, category_id=?, company_name=?, department=?, description=?, short_description=?, responsibilities=?, skills=?, qualifications=?,
        experience_level=?, experience_years_min=?, location=?, employment_type=?, work_mode=?, salary_min=?, salary_max=?, salary_text=?,
        deadline=?, updated_at=datetime('now') WHERE id = ?`,
-    v.title, v.category_id, v.company_name, v.description, v.short_description, v.responsibilities, v.skills, v.qualifications,
+    v.title, v.category_id, v.company_name, v.department, v.description, v.short_description, v.responsibilities, v.skills, v.qualifications,
     v.experience_level || null, v.experience_years_min, v.location, v.employment_type, v.work_mode, v.salary_min, v.salary_max, v.salary_text,
     v.deadline, id);
   sec.audit(req, 'job.update', 'job', id, { title: v.title });

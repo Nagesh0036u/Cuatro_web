@@ -6,9 +6,9 @@ const { iso, lines } = require('./util');
 const { splitList } = require('./matching');
 
 const JOB_SELECT = `
-  SELECT j.*, c.name AS category_name,
+  SELECT j.*, c.name AS category_name, co.slug AS company_slug, co.logo_file AS company_logo_file,
          (SELECT COUNT(*) FROM applications a WHERE a.job_id = j.id AND a.superseded = 0) AS applicant_count
-  FROM jobs j JOIN categories c ON c.id = j.category_id`;
+  FROM jobs j JOIN categories c ON c.id = j.category_id LEFT JOIN companies co ON co.name = j.company_name`;
 
 function todayStr() { return new Date().toISOString().slice(0, 10); }
 
@@ -37,6 +37,9 @@ function jobView(j, { detail = false } = {}) {
     category: j.category_name,
     category_id: j.category_id,
     company: j.company_name,
+    company_slug: j.company_slug || null,
+    company_logo: j.company_slug && j.company_logo_file ? `/api/companies/${j.company_slug}/logo` : null,
+    department: j.department || null,
     location: j.location,
     employment_type: j.employment_type,
     work_mode: j.work_mode,

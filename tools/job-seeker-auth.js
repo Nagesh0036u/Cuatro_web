@@ -45,6 +45,12 @@ function jobSeekerBody({ tab, logo, companyName }) {
                         <button type="button" class="cx-tabs__btn" role="tab" id="tab-signup" aria-controls="panel-signup" aria-selected="${!login}" data-tab="signup">Sign Up</button>
                     </div>
 
+                    <div class="cx-google" id="google-box" hidden>
+                        <div id="google-btn" class="cx-google__btn"></div>
+                        <p class="cx-google__msg" id="google-msg" role="status" aria-live="polite"></p>
+                        <div class="cx-or"><span>or continue with email</span></div>
+                    </div>
+
                     <div class="cx-panel" role="tabpanel" id="panel-login" aria-labelledby="tab-login"${login ? '' : ' hidden'}>
                         <form class="cuatro-form cx-form" id="login-form" novalidate>
                             ${input({ id: 'l-email', name: 'email', type: 'email', label: 'Email Address', ico: 'mail', required: true, autocomplete: 'email' })}

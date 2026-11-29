@@ -127,6 +127,33 @@
     }, (res) => { CT.setCsrf(res.csrfToken); location.href = P + '/complete-profile'; });
   }
 
+  // "Continue with Google": Google's own button and account picker (shows the accounts signed in on this device)
+  function initGoogle() {
+    const box = document.getElementById('google-box');
+    if (!box) return;
+    const msg = document.getElementById('google-msg');
+    const onCredential = (resp) => {
+      msg.textContent = 'Signing you in...'; msg.className = 'cx-google__msg';
+      CT.api('POST', '/api/auth/google', { credential: resp.credential }).then((res) => {
+        CT.setCsrf(res.csrfToken);
+        location.href = res.isNew ? P + '/complete-profile' : CT.safeNext(P + '/dashboard');
+      }).catch((err) => { msg.textContent = err.message; msg.className = 'cx-google__msg err'; });
+    };
+    CT.api('GET', '/api/auth/google-config').then((cfg) => {
+      if (!cfg.enabled) return;
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.defer = true;
+      s.onload = () => {
+        if (!window.google || !window.google.accounts) return;
+        window.google.accounts.id.initialize({ client_id: cfg.clientId, callback: onCredential, auto_select: false, cancel_on_tap_outside: true });
+        box.hidden = false;
+        window.google.accounts.id.renderButton(document.getElementById('google-btn'), { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', logo_alignment: 'left', width: Math.min(400, Math.max(220, document.getElementById('google-btn').clientWidth || 340)) });
+        window.google.accounts.id.prompt(); // One Tap: offers the Google accounts available on this device
+      };
+      document.head.appendChild(s);
+    }).catch(() => { /* Google sign-in simply stays hidden */ });
+  }
+
   // Job Seeker page: Login / Sign Up tabs on one card
   function initJobSeeker(defaultTab) {
     const card = document.querySelector('.cx-auth__card');
@@ -167,6 +194,7 @@
     show(defaultTab, false);
     initLogin();
     initRegister();
+    initGoogle();
   }
   CT.on('student-login', () => initJobSeeker('login'));
   CT.on('student-register', () => initJobSeeker('signup'));
@@ -306,7 +334,7 @@
     };
     const renderStep2 = () => {
       app.innerHTML = `${stepper(2)}<div class="cx-wiz__card"><div class="cx-wiz__head"><h2>Share Your Experience</h2><p>Tell us your professional details and get matching job offers</p></div>
-        <form class="cuatro-form" id="wiz-form" novalidate>${CT.pf.experienceHtml(o, { ...d, skills: p.skills || (resume && resume.skills_found ? resume.skills_found.join(', ') : '') }, resume)}
+        <form class="cuatro-form" id="wiz-form" novalidate>${p.contact_number ? '' : `<div class="cf-row"><div class="cf-group cf-col-6"><label for="f-contact_number">Mobile Number <span class="cf-req" aria-hidden="true">*</span></label><input id="f-contact_number" name="contact_number" type="tel" autocomplete="tel" placeholder="e.g. 9876543210"><div class="cf-error" data-error-for="contact_number"></div></div></div>`}${CT.pf.experienceHtml(o, { ...d, skills: p.skills || (resume && resume.skills_found ? resume.skills_found.join(', ') : '') }, resume)}
         <div class="cf-status" role="status" aria-live="polite"></div><div class="cx-wiz__actions"><button type="submit" class="ostech-btn cx-wiz__next"><span>Next</span></button></div></form></div>`;
       const form = document.getElementById('wiz-form');
       CT.pf.bind(form, o);
@@ -314,6 +342,8 @@
         const file = form.querySelector('#f-resume').files[0];
         const noResume = form.querySelector('[name=has_no_resume]').checked;
         if (!file && !resume && !noResume) { const er = new Error('Please correct the highlighted fields.'); er.fields = { resume: 'Upload your resume or tick "I don\'t have Resume".' }; throw er; }
+        const mob = form.querySelector('[name=contact_number]');
+        if (mob) { if (!mob.value.trim()) { const er = new Error('Please correct the highlighted fields.'); er.fields = { contact_number: 'Mobile number is required.' }; throw er; } await CT.api('PUT', '/api/student/profile', { contact_number: mob.value.trim() }); p.contact_number = mob.value.trim(); }
         if (file) { const fd = new FormData(); fd.append('resume', file); await CT.api('POST', '/api/student/resume', undefined, { formData: fd }); }
         return CT.api('PUT', '/api/student/onboarding/2', CT.pf.collect(form));
       }, (res) => { d = res.details; step = 3; renderStep3(true); window.scrollTo({ top: 0, behavior: 'smooth' }); });

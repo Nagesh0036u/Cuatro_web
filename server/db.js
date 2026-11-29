@@ -26,6 +26,25 @@ function migrate(conn) {
   CATEGORIES.forEach((name, i) => insert.run(name, i + 1));
   conn.prepare('INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)').run('001_init');
   addColumns(conn, 'student_profiles', PROFILE_COLUMNS, '002_profile_wizard');
+  addColumns(conn, 'jobs', { department: 'TEXT' }, '003_company_discovery');
+  seedCompanyReferenceData(conn);
+}
+
+/** Fixed reference lists (company categories and collections), the official Cuatro company record and job departments. */
+function seedCompanyReferenceData(conn) {
+  const data = require('./companyData');
+  const cat = conn.prepare('INSERT OR IGNORE INTO company_categories (slug, name, short_name, icon, description, sort_order) VALUES (?,?,?,?,?,?)');
+  data.COMPANY_CATEGORIES.forEach((x, i) => cat.run(x.slug, x.name, x.short, x.icon, x.description, i + 1));
+  const col = conn.prepare('INSERT OR IGNORE INTO company_collections (slug, name, description, sort_order) VALUES (?,?,?,?)');
+  data.COMPANY_COLLECTIONS.forEach((x, i) => col.run(x.slug, x.name, x.description, i + 1));
+  // the company that owns this site, so its own jobs have a profile page
+  conn.prepare(`INSERT OR IGNORE INTO companies (name, slug, tagline, description, industry, company_type, website, nature_of_business, tags, status)
+    VALUES ('Cuatro Tech Solutions', 'cuatro-tech-solutions', 'Empowering Growth Through People, Data & Digital Innovation.',
+    'Cuatro Tech Solutions is a technology and business solutions company focused on helping organisations improve their operations and digital capabilities.',
+    'IT Services & Consulting', 'Startup', 'https://cuatrotechsolutions.com', '["B2B"]', '["HR Services","Database Management","Digital Marketing","UI/UX Design","Product Development"]', 'published')`).run();
+  // jobs created before departments existed get the default for their category
+  const upd = conn.prepare('UPDATE jobs SET department = ? WHERE department IS NULL AND category_id = (SELECT id FROM categories WHERE name = ?)');
+  Object.entries(data.CATEGORY_DEPARTMENT).forEach(([catName, dept]) => upd.run(dept, catName));
 }
 
 // 002: Job Seeker registration wizard fields. Added with ALTER TABLE so existing databases keep their data.

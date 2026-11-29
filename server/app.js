@@ -17,16 +17,19 @@ function createApp() {
   if (config.trustProxy) app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
+  // Google sign-in needs a few Google addresses allowed, but only when it is configured (GOOGLE_CLIENT_ID)
+  const g = config.googleClientId;
   app.use(helmet({
     contentSecurityPolicy: {
       useDefaults: false,
       directives: {
         'default-src': ["'self'"],
-        'script-src': ["'self'"],
-        'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        'script-src': ["'self'", ...(g ? ['https://accounts.google.com/gsi/client'] : [])],
+        'style-src': ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com', ...(g ? ['https://accounts.google.com/gsi/style'] : [])],
         'font-src': ["'self'", 'https://fonts.gstatic.com', 'data:'],
-        'img-src': ["'self'", 'data:', 'blob:'],
-        'connect-src': ["'self'"],
+        'img-src': ["'self'", 'data:', 'blob:', ...(g ? ['https://*.googleusercontent.com', 'https://www.gstatic.com'] : [])],
+        'connect-src': ["'self'", ...(g ? ['https://accounts.google.com/gsi/'] : [])],
+        ...(g ? { 'frame-src': ['https://accounts.google.com/gsi/'] } : {}),
         'object-src': ["'none'"],
         'base-uri': ["'self'"],
         'form-action': ["'self'"],
@@ -45,6 +48,7 @@ function createApp() {
   const api = express.Router();
   api.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
   api.use(sec.csrfProtect);
+  api.use('/companies', require('./routes/companies'));
   api.use('/', require('./routes/public'));
   api.use('/auth', require('./routes/auth'));
   api.use('/student', require('./routes/student'));

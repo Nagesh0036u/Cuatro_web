@@ -391,6 +391,12 @@ router.post('/applications/:code/withdraw', wrap((req, res) => {
   res.json({ ok: true });
 }));
 
+// ---- recommended companies (profile based, no external AI) ------------------------------
+router.get('/recommended-companies', (req, res) => {
+  const p = profileOf(req);
+  res.json(require('../companyService').recommend(p, currentResume(p.id), 6));
+});
+
 // ---- saved jobs ----------------------------------------------------------------------------
 router.get('/saved-jobs', (req, res) => {
   const p = profileOf(req);
