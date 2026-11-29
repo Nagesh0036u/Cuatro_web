@@ -92,13 +92,39 @@
     verifyBtn.addEventListener('click', doVerify);
     code.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); doVerify(); } });
 
-    CT.bindForm(form, (v) => {
+    // resume autofill: the file is read on the server only to suggest values; it is uploaded for real after sign-up
+    let chosenResume = null;
+    const resumeInput = document.getElementById('f-resume-file');
+    const resumeMsg = document.getElementById('resume-msg');
+    const setIfEmpty = (id, val) => { const el = document.getElementById(id); if (el && val && !el.value.trim() && !el.readOnly) el.value = val; };
+    if (resumeInput) resumeInput.addEventListener('change', () => {
+      chosenResume = resumeInput.files[0] || null;
+      resumeMsg.className = 'cx-resume__msg';
+      if (!chosenResume) { resumeMsg.textContent = ''; return; }
+      resumeMsg.textContent = 'Reading ' + chosenResume.name + '...';
+      const fd = new FormData(); fd.append('resume', chosenResume);
+      CT.api('POST', '/api/auth/student/register/parse-resume', undefined, { formData: fd }).then((res) => {
+        const s = res.suggestions;
+        setIfEmpty('f-full_name', s.full_name); setIfEmpty('f-email', s.email); setIfEmpty('f-contact_number', s.contact_number);
+        resumeMsg.textContent = chosenResume.name + ': details filled in. Please check them.'; resumeMsg.className = 'cx-resume__msg ok';
+      }).catch((err) => { chosenResume = null; resumeInput.value = ''; resumeMsg.textContent = err.message; resumeMsg.className = 'cx-resume__msg err'; });
+    });
+
+    CT.bindForm(form, async (v) => {
       delete v.code;
+      v.confirm_password = v.password;
+      if (!v.gender) delete v.gender;
       if (!v.verify_token) { const err = new Error('Please verify your email address first.'); err.fields = { email: 'Click "Send Code" and enter the code from your email.' }; throw err; }
       if (!v.terms) { const err = new Error('Please correct the highlighted fields.'); err.fields = { terms: 'Please accept to continue.' }; throw err; }
       delete v.terms;
-      return CT.api('POST', '/api/auth/student/register', v);
-    }, (res) => { CT.setCsrf(res.csrfToken); location.href = P + '/profile?welcome=1'; });
+      const res = await CT.api('POST', '/api/auth/student/register', v);
+      CT.setCsrf(res.csrfToken);
+      if (chosenResume) {
+        // a failed upload must not block the account: the resume can be added again in the next step
+        try { const fd = new FormData(); fd.append('resume', chosenResume); await CT.api('POST', '/api/student/resume', undefined, { formData: fd }); } catch (_) { /* ignore */ }
+      }
+      return res;
+    }, (res) => { CT.setCsrf(res.csrfToken); location.href = P + '/complete-profile'; });
   }
 
   // Job Seeker page: Login / Sign Up tabs on one card
@@ -200,6 +226,7 @@
     const c = d.counts;
     const rec = d.recommended;
     app.innerHTML = `${title(`Welcome, ${e(user.name.split(' ')[0])}`, 'Here is a summary of your profile, resume and applications.')}
+      ${completionBanner(d.profile.details)}
       <div class="cuatro-stats">
         <div class="cuatro-stat"><strong>${c.total}</strong><span>Total applications</span></div>
         <div class="cuatro-stat"><strong>${c.under_review}</strong><span>Under review</span></div>
@@ -227,32 +254,82 @@
   }));
 
   // ------------------------------------------------------------------ profile
+  const completionBanner = (details) => (details && details.onboarding_step < 4
+    ? `<div class="cuatro-notice">Your profile is not complete yet, so job matches may be limited. <a href="${P}/complete-profile"><strong>Complete your profile</strong></a> to get better job offers.</div>` : '');
+
   CT.on('student-profile', () => view(async (app) => {
-    const { profile: p, completeness } = await CT.api('GET', '/api/student/profile');
-    const welcome = CT.qs().get('welcome');
-    const f = (name, label, type = 'text', col = 'cf-col-6', extra = '') => `<div class="cf-group ${col}"><label for="f-${name}">${label}</label><input id="f-${name}" name="${name}" type="${type}" value="${e(p[name] === null || p[name] === undefined ? '' : p[name])}" ${extra}><div class="cf-error" data-error-for="${name}"></div></div>`;
-    app.innerHTML = `${title('My Profile', 'Keep your details up to date. Your skills and education are used to calculate job matches.')}
-      ${welcome ? '<div class="cuatro-notice cuatro-notice--ok">Your account has been created. Complete your profile, then upload your resume to get job recommendations.</div>' : ''}
+    const [o, { profile: p, completeness }] = await Promise.all([CT.pf.options(), CT.api('GET', '/api/student/profile')]);
+    const d = p.details;
+    const readonly = (label, value, help) => `<div class="cf-group cf-col-6"><label>${label}</label><input type="text" value="${e(value || '')}" disabled>${help ? `<small class="cf-help">${help}</small>` : ''}</div>`;
+    const input = (name, label, value, extra = '', col = 'cf-col-6') => `<div class="cf-group ${col}"><label for="f-${name}">${label}</label><input id="f-${name}" name="${name}" type="text" value="${e(value || '')}" ${extra}><div class="cf-error" data-error-for="${name}"></div></div>`;
+    const genderSel = `<div class="cf-group cf-col-6"><label for="f-gender">Gender</label><select id="f-gender" name="gender"><option value="">Select</option>${o.genders.map((g) => `<option${g === d.gender ? ' selected' : ''}>${e(g)}</option>`).join('')}</select><div class="cf-error" data-error-for="gender"></div></div>`;
+    app.innerHTML = `${title('My Profile', 'Keep your details up to date. Your skills, education and job preferences are used to calculate job matches.')}
+      ${completionBanner(d)}
       <div class="cuatro-box"><p class="cuatro-muted">Profile completeness: <strong id="pc">${completeness}%</strong></p>${meter(completeness)}</div>
-      <div class="cuatro-box"><form class="cuatro-form" id="profile-form" novalidate><div class="cf-row">
-        ${f('full_name', 'Full name', 'text', 'cf-col-6', 'required')}
-        <div class="cf-group cf-col-6"><label for="f-email">Email address</label><input id="f-email" type="email" value="${e(p.email)}" disabled><small class="cf-help">Your email is your login and cannot be changed here.</small></div>
-        ${f('contact_number', 'Contact number', 'tel', 'cf-col-6', 'required')}
-        ${f('location', 'Location')}
-        ${f('college', 'College / University')}
-        ${f('degree', 'Degree')}
-        ${f('specialisation', 'Course / Specialisation')}
-        ${f('graduation_year', 'Graduation year', 'number', 'cf-col-6', 'min="1970" max="2100" required')}
-        <div class="cf-group cf-col-12"><label for="f-skills">Skills</label><input id="f-skills" name="skills" type="text" value="${e(p.skills || '')}" placeholder="Comma separated, e.g. Python, SQL, Figma"><div class="cf-error" data-error-for="skills"></div></div>
-        ${f('experience_years', 'Years of experience', 'number', 'cf-col-6', 'min="0" max="50" step="0.5"')}
-        <div class="cf-group cf-col-12"><label for="f-experience">Experience</label><textarea id="f-experience" name="experience" rows="4" maxlength="2000">${e(p.experience || '')}</textarea><div class="cf-error" data-error-for="experience"></div></div>
-      </div><div class="cf-status" role="status" aria-live="polite"></div>
-      <button type="submit" class="ostech-btn">Save profile</button></form></div>`;
-    CT.bindForm(document.getElementById('profile-form'), (v) => CT.api('PUT', '/api/student/profile', v), (res, form) => {
-      const st = form.querySelector('.cf-status'); st.textContent = 'Profile saved.'; st.className = 'cf-status ok';
-      document.getElementById('pc').textContent = res.completeness + '%';
-      CT.toast('Profile saved');
-    });
+      <div class="cuatro-box"><h3>Personal details</h3><form class="cuatro-form" id="account-form" novalidate><div class="cf-row">
+        ${input('full_name', 'Full name', p.full_name, 'required autocomplete="name"')}
+        ${readonly('Email address', p.email, 'Your email is your login and cannot be changed here.')}
+        ${input('contact_number', 'Contact number', p.contact_number, 'required autocomplete="tel"')}
+        ${genderSel}
+        <div class="cf-group cf-col-12"><label for="f-experience">Work experience summary</label><textarea id="f-experience" name="experience" rows="4" maxlength="2000" placeholder="Companies, roles and achievements, if any">${e(p.experience || '')}</textarea><div class="cf-error" data-error-for="experience"></div></div>
+      </div><div class="cf-status" role="status" aria-live="polite"></div><button type="submit" class="ostech-btn">Save personal details</button></form></div>
+      <div class="cuatro-box"><h3>Experience details</h3><form class="cuatro-form" id="exp-form" novalidate>${CT.pf.experienceHtml(o, { ...d, skills: p.skills }, null, { noResume: true })}
+        <div class="cf-status" role="status" aria-live="polite"></div><button type="submit" class="ostech-btn">Save experience details</button></form></div>
+      <div class="cuatro-box"><h3>Education, employment and job preferences</h3><form class="cuatro-form" id="edu-form" novalidate>${CT.pf.educationHtml(o, { ...d, degree: p.degree, specialisation: p.specialisation }, p)}
+        <div class="cf-status" role="status" aria-live="polite"></div><button type="submit" class="ostech-btn">Save education and preferences</button></form></div>`;
+    const saved = (form, msg) => { const st = form.querySelector('.cf-status'); st.textContent = msg; st.className = 'cf-status ok'; CT.toast(msg); };
+    const refreshPc = () => CT.api('GET', '/api/student/profile').then((r) => { document.getElementById('pc').textContent = r.completeness + '%'; });
+    CT.bindForm(document.getElementById('account-form'), (v) => CT.api('PUT', '/api/student/profile', { full_name: v.full_name, contact_number: v.contact_number, experience: v.experience })
+      .then((r) => CT.api('PUT', '/api/student/profile/details', { gender: v.gender }).then(() => r)), (res, form) => { saved(form, 'Personal details saved.'); refreshPc(); });
+    const expForm = document.getElementById('exp-form'); const eduForm = document.getElementById('edu-form');
+    CT.pf.bind(expForm, o); CT.pf.bind(eduForm, o);
+    CT.bindForm(expForm, () => CT.api('PUT', '/api/student/profile/details', CT.pf.collect(expForm)), (res, form) => { saved(form, 'Experience details saved.'); refreshPc(); });
+    CT.bindForm(eduForm, () => CT.api('PUT', '/api/student/profile/details', CT.pf.collect(eduForm)), (res, form) => { saved(form, 'Education and preferences saved.'); refreshPc(); });
+  }));
+
+  // ------------------------------------------------------------------ sign-up wizard: steps 2 and 3
+  CT.on('student-complete-profile', () => view(async (app) => {
+    const [o, { profile: p }, { resume }] = await Promise.all([CT.pf.options(), CT.api('GET', '/api/student/profile'), CT.api('GET', '/api/student/resume')]);
+    let d = p.details;
+    let step = d.onboarding_step >= 3 ? 3 : 2;
+    const stepper = (active) => {
+      const items = [['Personal Details', 1], ['Experience Details', 2], ['Employment Details', 3]];
+      return `<ol class="cx-steps" aria-label="Registration progress">${items.map(([label, n]) => {
+        const state = n < active ? 'done' : n === active ? 'current' : 'todo';
+        return `<li class="cx-steps__item cx-steps__item--${state}"${state === 'current' ? ' aria-current="step"' : ''}><span class="cx-steps__dot">${state === 'done' ? '&#10003;' : n}</span><span class="cx-steps__label">${label}</span></li>`;
+      }).join('')}</ol>`;
+    };
+    const finished = () => {
+      app.innerHTML = `${stepper(4)}<div class="cx-wiz__card cx-wiz__done"><div class="cx-wiz__tick" aria-hidden="true">&#10003;</div><h2>Your profile is complete</h2>
+        <p class="cuatro-muted">Thank you, ${e(p.full_name.split(' ')[0])}. We will now match you with the best open positions.</p>
+        <div class="cuatro-actions"><a class="ostech-btn" href="${P}/find-jobs?tab=recommended">See recommended jobs</a><a class="ostech-btn ostech-btn--secondary" href="${P}/dashboard">Go to dashboard</a></div></div>`;
+    };
+    const renderStep2 = () => {
+      app.innerHTML = `${stepper(2)}<div class="cx-wiz__card"><div class="cx-wiz__head"><h2>Share Your Experience</h2><p>Tell us your professional details and get matching job offers</p></div>
+        <form class="cuatro-form" id="wiz-form" novalidate>${CT.pf.experienceHtml(o, { ...d, skills: p.skills || (resume && resume.skills_found ? resume.skills_found.join(', ') : '') }, resume)}
+        <div class="cf-status" role="status" aria-live="polite"></div><div class="cx-wiz__actions"><button type="submit" class="ostech-btn cx-wiz__next"><span>Next</span></button></div></form></div>`;
+      const form = document.getElementById('wiz-form');
+      CT.pf.bind(form, o);
+      CT.bindForm(form, async () => {
+        const file = form.querySelector('#f-resume').files[0];
+        const noResume = form.querySelector('[name=has_no_resume]').checked;
+        if (!file && !resume && !noResume) { const er = new Error('Please correct the highlighted fields.'); er.fields = { resume: 'Upload your resume or tick "I don\'t have Resume".' }; throw er; }
+        if (file) { const fd = new FormData(); fd.append('resume', file); await CT.api('POST', '/api/student/resume', undefined, { formData: fd }); }
+        return CT.api('PUT', '/api/student/onboarding/2', CT.pf.collect(form));
+      }, (res) => { d = res.details; step = 3; renderStep3(true); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    };
+    const renderStep3 = (fresh) => {
+      app.innerHTML = `${stepper(3)}${fresh ? '<div class="cx-wiz__card cx-wiz__ok"><div class="cx-wiz__tick" aria-hidden="true">&#10003;</div><div><h2>Congratulations!</h2><p>Your basic details are saved at Cuatro Careers.</p></div></div>' : ''}
+        <div class="cx-wiz__card"><div class="cx-wiz__head"><h2>Fill Your Education and Employment Details</h2><p>Please provide the information below to receive better job opportunities</p></div>
+        <form class="cuatro-form" id="wiz-form" novalidate>${CT.pf.educationHtml(o, d, p)}
+        <div class="cf-status" role="status" aria-live="polite"></div>
+        <div class="cx-wiz__actions"><button type="button" class="ostech-btn ostech-btn--secondary" id="wiz-back">Back</button><button type="submit" class="ostech-btn cx-wiz__submit"><span>Submit Profile</span></button></div></form></div>`;
+      const form = document.getElementById('wiz-form');
+      CT.pf.bind(form, o);
+      document.getElementById('wiz-back').addEventListener('click', () => { step = 2; renderStep2(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+      CT.bindForm(form, () => CT.api('PUT', '/api/student/onboarding/3', CT.pf.collect(form)), () => { CT.toast('Profile submitted'); finished(); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+    };
+    if (d.onboarding_step >= 4) finished(); else if (step === 3) renderStep3(false); else renderStep2();
   }));
 
   // ------------------------------------------------------------------ resume

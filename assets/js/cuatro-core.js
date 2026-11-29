@@ -102,6 +102,14 @@
   /** handler(values, form) must return a promise. Resolves value is passed to onDone. */
   CT.bindForm = function (form, handler, onDone) {
     if (!form) return;
+    // an error disappears as soon as the visitor edits that field
+    var clearField = function (ev) {
+      var t = ev.target; if (!t || !t.name) return;
+      var holder = form.querySelector('[data-error-for="' + t.name + '"]'); if (holder) holder.textContent = '';
+      if (t.classList) t.classList.remove('is-invalid');
+      var st = form.querySelector('.cf-status'); if (st && st.classList.contains('err')) { st.textContent = ''; st.className = 'cf-status'; }
+    };
+    form.addEventListener('input', clearField); form.addEventListener('change', clearField);
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       CT.clearErrors(form);

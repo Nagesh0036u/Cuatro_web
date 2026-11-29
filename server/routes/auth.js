@@ -9,6 +9,11 @@ const { notify } = require('../services');
 const crypto = require('crypto');
 const dns = require('dns').promises;
 const { sendMail, smtpConfigured } = require('../mailer');
+const opts = require('../profileOptions');
+const multer = require('multer');
+const { detectType, extractText } = require('../resumeParser');
+const { extractSkills } = require('../skills');
+const { extractExperienceYears } = require('../matching');
 
 const router = express.Router();
 
@@ -46,6 +51,29 @@ function requireMailService() {
     throw new HttpError(503, 'Email service is not configured on this server yet, so verification emails cannot be sent. Please contact the administrator.');
   }
 }
+
+// Resume autofill for the sign-up form. The file is read in memory, never stored, and only suggestions are returned.
+const parseUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxResumeBytes, files: 1, fields: 2 } });
+router.post('/student/register/parse-resume', sec.rateLimit('parse-resume', 20, 3600), (req, res, next) => {
+  parseUpload.single('resume')(req, res, async (err) => {
+    try {
+      if (err) throw new HttpError(err.code === 'LIMIT_FILE_SIZE' ? 413 : 400, err.code === 'LIMIT_FILE_SIZE' ? `The file is too large. The maximum size is ${config.maxResumeBytes / 1024 / 1024} MB.` : 'The upload could not be read.');
+      if (!req.file) throw new HttpError(422, 'Choose a resume file first.', { resume: 'Choose a resume file.' });
+      const detected = detectType(req.file.originalname, req.file.buffer);
+      if (detected.error) throw new HttpError(422, detected.error, { resume: detected.error });
+      let text = '';
+      try { text = await extractText(detected.type, req.file.buffer); } catch (_) { throw new HttpError(422, 'We could not read text from this file. Fill in the details manually.', { resume: 'The text could not be read.' }); }
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const name = lines.slice(0, 6).find((l) => /^[A-Za-z][A-Za-z.' -]{2,60}$/.test(l) && l.split(/\s+/).length >= 2 && l.split(/\s+/).length <= 4 && !/resume|curriculum|vitae|profile/i.test(l)) || '';
+      const email = (text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/) || [''])[0].toLowerCase();
+      const phoneRaw = (text.match(/(?:\+?\d{1,3}[\s-]?)?\d{5}[\s-]?\d{5}/) || [''])[0].replace(/[^\d+]/g, '');
+      const phone = phoneRaw.replace(/^\+?91(?=\d{10}$)/, '');
+      const skills = extractSkills(text).slice(0, 25);
+      const years = extractExperienceYears(text);
+      res.json({ ok: true, suggestions: { full_name: name, email, contact_number: phone, skills: skills.join(', '), experience_years: years } });
+    } catch (e) { next(e); }
+  });
+});
 
 // Step 1 of registration: e-mail a 6-digit code to the address the student typed.
 router.post('/student/register/send-code', sec.rateLimit('otp-send', 10, 3600), wrap(async (req, res) => {
@@ -104,6 +132,9 @@ router.post('/student/register', sec.rateLimit('register', 10, 3600), wrap(async
   const val = new Validator(req.body)
     .str('full_name', 'Full name', { min: 2, max: 100 })
     .email('email')
+    .oneOf('gender', 'Gender', opts.GENDERS, { required: false })
+    .oneOf('country_code', 'Country code', opts.COUNTRY_CODES.map((x) => x.code), { required: false })
+    .bool('updates_opt_in')
     .phone('contact_number', 'Contact number')
     .str('college', 'College / University', { max: 150, required: false })
     .str('degree', 'Degree', { max: 100, required: false })
@@ -118,6 +149,8 @@ router.post('/student/register', sec.rateLimit('register', 10, 3600), wrap(async
   if (pwError) errors.password = pwError;
   if (req.body.confirm_password !== pw) errors.confirm_password = 'Passwords do not match.';
   const v = val.done(errors);
+  // store the number with its country code, e.g. "+91 9876543210"
+  if (v.country_code && !v.contact_number.startsWith('+')) v.contact_number = `${v.country_code} ${v.contact_number}`;
 
   if (db.get('SELECT 1 AS x FROM users WHERE email = ?', v.email)) {
     throw new HttpError(409, 'An account with this email address already exists.', { email: 'An account with this email address already exists.' });
@@ -133,11 +166,11 @@ router.post('/student/register', sec.rateLimit('register', 10, 3600), wrap(async
         v.full_name, v.email, hash, v.contact_number);
       const uid = Number(r.lastInsertRowid);
       const p = db.run(
-        `INSERT INTO student_profiles (user_id, college, degree, specialisation, graduation_year, skills, experience, location)
-         VALUES (?,?,?,?,?,?,?,?)`,
-        uid, v.college, v.degree, v.specialisation, v.graduation_year, v.skills, v.experience, v.location);
+        `INSERT INTO student_profiles (user_id, college, degree, specialisation, graduation_year, skills, experience, location, gender, country_code, updates_opt_in, onboarding_step)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,1)`,
+        uid, v.college, v.degree, v.specialisation, v.graduation_year, v.skills, v.experience, v.location, v.gender || null, v.country_code || '+91', v.updates_opt_in ? 1 : 0);
       notify(Number(p.lastInsertRowid), 'Registration completed',
-        'Welcome to the Cuatro Student Portal. Upload your resume to receive job recommendations.', '/student-portal/resume');
+        'Welcome to Cuatro Careers. Complete your experience and education details to get matching job offers.', '/student-portal/complete-profile');
       db.run("UPDATE email_verifications SET consumed_at = datetime('now') WHERE id = ?", ver.id);
       return db.get('SELECT * FROM users WHERE id = ?', uid);
     });

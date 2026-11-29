@@ -163,14 +163,23 @@
 
                     <div class="cx-panel" role="tabpanel" id="panel-signup" aria-labelledby="tab-signup" hidden>
                         <form class="cuatro-form cx-form" id="register-form" novalidate>
-                            <div class="cf-group cx-field">
-                                        <label class="cx-sr" for="f-full_name">Full Name</label>
-                                        <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><input id="f-full_name" name="full_name" type="text" placeholder="Full Name" required autocomplete="name" ></div>
+                            <div class="cx-resume" id="resume-drop">
+                                <div class="cx-resume__text"><strong>Upload resume</strong><span>supported formats: PDF, DOCX, TXT (max file size 5 MB)</span><span>We will autofill your details</span></div>
+                                <label class="cx-resume__btn" for="f-resume-file" title="Choose resume file"><span class="cx-sr">Choose resume file</span><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M5 14v5h14v-5"/></svg></label>
+                                <input type="file" id="f-resume-file" accept=".pdf,.docx,.txt" class="cx-sr">
+                                <div class="cx-resume__msg" id="resume-msg" role="status" aria-live="polite"></div>
+                            </div>
+                            <div class="cx-row cx-row--gender">
+                                <div class="cf-group cx-field"><label class="cx-sr" for="f-gender">Gender</label><div class="cx-input cx-input--select"><select id="f-gender" name="gender"><option value="">Gender</option><option value="Male">Male</option><option value="Female">Female</option><option value="Other">Other</option><option value="Prefer not to say">Prefer not to say</option></select></div><div class="cf-error" data-error-for="gender"></div></div>
+                                <div class="cf-group cx-field">
+                                        <label class="cx-sr" for="f-full_name">Your Name</label>
+                                        <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><input id="f-full_name" name="full_name" type="text" placeholder="Your Name" required autocomplete="name" ></div>
                                         <div class="cf-error" data-error-for="full_name"></div>
                                     </div>
+                            </div>
                             <div class="cf-group cx-field cx-verify" id="email-verify">
-                                <label class="cx-sr" for="f-email">Email Address</label>
-                                <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg><input id="f-email" name="email" type="email" placeholder="Email Address" required autocomplete="email"><button type="button" class="cx-inline-btn" id="send-code"><span>Send Code</span></button></div>
+                                <label class="cx-sr" for="f-email">Your Email ID</label>
+                                <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16v12H4z"/><path d="m4 7 8 6 8-6"/></svg><input id="f-email" name="email" type="email" placeholder="Your Email ID" required autocomplete="email"><button type="button" class="cx-inline-btn" id="send-code"><span>Send Code</span></button></div>
                                 <div class="cf-error" data-error-for="email"></div>
                                 <div class="cx-verify__code" id="code-row" hidden>
                                     <label class="cx-sr" for="f-code">Verification code</label>
@@ -180,16 +189,12 @@
                                 <div class="cx-verify__msg" id="verify-msg" role="status" aria-live="polite"></div>
                                 <input type="hidden" name="verify_token" id="f-verify-token">
                             </div>
-                            <div class="cx-grid2">
+                            <div class="cx-row cx-row--phone">
+                                <div class="cf-group cx-field"><label class="cx-sr" for="f-country_code">Country code</label><div class="cx-input cx-input--select"><select id="f-country_code" name="country_code"><option value="+91">IN (+91)</option><option value="+1">US (+1)</option><option value="+44">UK (+44)</option><option value="+971">AE (+971)</option><option value="+966">SA (+966)</option><option value="+974">QA (+974)</option><option value="+965">KW (+965)</option><option value="+968">OM (+968)</option><option value="+973">BH (+973)</option><option value="+65">SG (+65)</option><option value="+60">MY (+60)</option><option value="+61">AU (+61)</option><option value="+64">NZ (+64)</option><option value="+49">DE (+49)</option><option value="+33">FR (+33)</option><option value="+31">NL (+31)</option><option value="+353">IE (+353)</option><option value="+977">NP (+977)</option><option value="+94">LK (+94)</option><option value="+880">BD (+880)</option></select></div></div>
                                 <div class="cf-group cx-field">
-                                        <label class="cx-sr" for="f-contact_number">Contact Number</label>
-                                        <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.6 3h3l1.5 4.5-2.2 1.4a11 11 0 0 0 6.2 6.2l1.4-2.2L21 14.4v3A2.6 2.6 0 0 1 18.4 20 15.4 15.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg><input id="f-contact_number" name="contact_number" type="tel" placeholder="Contact Number" required autocomplete="tel" ></div>
+                                        <label class="cx-sr" for="f-contact_number">Your Mobile Number</label>
+                                        <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6.6 3h3l1.5 4.5-2.2 1.4a11 11 0 0 0 6.2 6.2l1.4-2.2L21 14.4v3A2.6 2.6 0 0 1 18.4 20 15.4 15.4 0 0 1 4 5.6 2.6 2.6 0 0 1 6.6 3z"/></svg><input id="f-contact_number" name="contact_number" type="tel" placeholder="Your Mobile Number" required autocomplete="tel-national" ></div>
                                         <div class="cf-error" data-error-for="contact_number"></div>
-                                    </div>
-                                <div class="cf-group cx-field">
-                                        <label class="cx-sr" for="f-graduation_year">Graduation Year</label>
-                                        <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m2 9 10-5 10 5-10 5z"/><path d="M6 11v5c3 2.5 9 2.5 12 0v-5"/></svg><input id="f-graduation_year" name="graduation_year" type="number" placeholder="Graduation Year" required min="1970" max="2100"></div>
-                                        <div class="cf-error" data-error-for="graduation_year"></div>
                                     </div>
                             </div>
                             <div class="cf-group cx-field">
@@ -197,18 +202,14 @@
                                         <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><input id="f-password" name="password" type="password" placeholder="Password" required autocomplete="new-password" ><button type="button" class="cx-eye" aria-label="Show password" aria-pressed="false"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
                                         <small class="cf-help">At least 8 characters with a letter and a number.</small><div class="cf-error" data-error-for="password"></div>
                                     </div>
-                            <div class="cf-group cx-field">
-                                        <label class="cx-sr" for="f-confirm_password">Confirm Password</label>
-                                        <div class="cx-input"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><input id="f-confirm_password" name="confirm_password" type="password" placeholder="Confirm Password" required autocomplete="new-password" ><button type="button" class="cx-eye" aria-label="Show password" aria-pressed="false"><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
-                                        <div class="cf-error" data-error-for="confirm_password"></div>
-                                    </div>
-                            <label class="cf-check cx-check"><input type="checkbox" name="terms" required> <span>I agree that Cuatro Tech Solutions may store and process my details and resume for recruitment purposes.</span></label>
+                            <label class="cf-check cx-check"><input type="checkbox" name="updates_opt_in"> <span>Send me important updates and job alerts by email</span></label>
+                            <label class="cf-check cx-check"><input type="checkbox" name="terms" required> <span>By continuing, you agree that Cuatro Tech Solutions may store and process my details and resume for recruitment purposes.</span></label>
                             <div class="cf-error" data-error-for="terms"></div>
                             <div class="cf-status" role="status" aria-live="polite"></div>
-                            <button type="submit" class="ostech-btn cx-submit"><span>Create Account</span></button>
+                            <button type="submit" class="ostech-btn cx-submit"><span>Continue</span><svg class="cx-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg></button>
                         </form>
                         <p class="cx-auth__switch">Already have an account? <a href="/student-portal/login" class="cx-link" data-switch="login">Log in</a></p>
-                        <p class="cx-auth__note">College, skills and experience can be added in your profile after sign up.</p>
+                        <p class="cx-auth__note">Next you will add your experience, education and job preferences in two quick steps.</p>
                     </div>
                 </div>
             </div>

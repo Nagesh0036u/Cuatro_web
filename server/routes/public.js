@@ -21,6 +21,10 @@ router.get('/session', (req, res) => {
   });
 });
 
+router.get('/meta/profile-options', (_req, res) => {
+  res.json({ ...require('../profileOptions').all(), categories: db.all('SELECT id, name FROM categories ORDER BY sort_order') });
+});
+
 router.get('/meta', (_req, res) => {
   res.json({
     categories: db.all('SELECT id, name FROM categories ORDER BY sort_order'),
@@ -31,7 +35,11 @@ router.get('/meta', (_req, res) => {
   });
 });
 
-/** Builds the WHERE clause shared by the public listing. */
+/** Comma separated query value -> array of non-empty strings (a single value still works). */
+const csv = (v) => String(v === undefined || v === null ? '' : v).split(',').map((x) => x.trim()).filter(Boolean).slice(0, 25);
+const placeholders = (arr) => arr.map(() => '?').join(',');
+
+/** Builds the WHERE clause shared by the public listing. Multi-select filters take comma separated values. */
 function listJobs(query) {
   const where = ["j.status = 'published'"];
   const params = [];
@@ -39,18 +47,38 @@ function listJobs(query) {
   if (query.title) { where.push("j.title LIKE ? ESCAPE '\\'"); params.push(`%${likeEscape(query.title)}%`); }
   if (query.keyword) {
     const k = `%${likeEscape(query.keyword)}%`;
-    where.push("(j.title LIKE ? ESCAPE '\\' OR j.description LIKE ? ESCAPE '\\' OR j.short_description LIKE ? ESCAPE '\\' OR j.skills LIKE ? ESCAPE '\\' OR j.responsibilities LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\')");
-    params.push(k, k, k, k, k, k);
+    where.push("(j.title LIKE ? ESCAPE '\\' OR j.description LIKE ? ESCAPE '\\' OR j.short_description LIKE ? ESCAPE '\\' OR j.skills LIKE ? ESCAPE '\\' OR j.responsibilities LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\' OR j.company_name LIKE ? ESCAPE '\\')");
+    params.push(k, k, k, k, k, k, k);
   }
-  if (query.category) { where.push('j.category_id = ?'); params.push(parseInt(query.category, 10) || 0); }
-  if (query.location) { where.push("j.location LIKE ? ESCAPE '\\'"); params.push(`%${likeEscape(query.location)}%`); }
-  if (query.type) { where.push('j.employment_type = ?'); params.push(query.type); }
-  if (query.experience) { where.push('j.experience_level = ?'); params.push(query.experience); }
-  if (query.mode) { where.push('j.work_mode = ?'); params.push(query.mode); }
-  if (query.salaryMin) {
-    const n = parseInt(query.salaryMin, 10);
-    if (Number.isFinite(n)) { where.push('COALESCE(j.salary_max, j.salary_min) >= ?'); params.push(n); }
+  const cats = csv(query.category).map((x) => parseInt(x, 10)).filter(Number.isFinite);
+  if (cats.length) { where.push(`j.category_id IN (${placeholders(cats)})`); params.push(...cats); }
+  const locs = csv(query.location);
+  if (locs.length) {
+    const terms = [...new Set(locs.flatMap((l) => require('../profileOptions').cityTerms(l)))];
+    where.push('(' + terms.map(() => "LOWER(j.location) LIKE ? ESCAPE '\\'").join(' OR ') + ')'); params.push(...terms.map((t) => `%${likeEscape(t)}%`));
   }
+  const types = csv(query.type);
+  if (types.length) { where.push(`j.employment_type IN (${placeholders(types)})`); params.push(...types); }
+  const levels = csv(query.experience);
+  if (levels.length) { where.push(`j.experience_level IN (${placeholders(levels)})`); params.push(...levels); }
+  const groups = csv(query.exp);
+  if (groups.length) {
+    const parts = [];
+    if (groups.includes('entry')) parts.push("(j.experience_years_min IS NULL OR j.experience_years_min <= 0 OR j.experience_level LIKE 'Fresher%')");
+    if (groups.includes('experienced')) parts.push('(j.experience_years_min > 0)');
+    if (parts.length) where.push('(' + parts.join(' OR ') + ')');
+  }
+  const modes = csv(query.mode);
+  if (modes.length) { where.push(`j.work_mode IN (${placeholders(modes)})`); params.push(...modes); }
+  const smin = parseInt(query.salaryMin, 10);
+  if (Number.isFinite(smin)) { where.push('COALESCE(j.salary_max, j.salary_min) >= ?'); params.push(smin); }
+  const smax = parseInt(query.salaryMax, 10);
+  if (Number.isFinite(smax)) { where.push('COALESCE(j.salary_min, j.salary_max) <= ?'); params.push(smax); }
+  const skills = csv(query.skills);
+  if (skills.length) { where.push('(' + skills.map(() => "j.skills LIKE ? ESCAPE '\\'").join(' OR ') + ')'); params.push(...skills.map((s) => `%${likeEscape(s)}%`)); }
+  const days = parseInt(query.postedWithin, 10);
+  if (Number.isFinite(days) && days > 0) { where.push("COALESCE(j.posted_at, j.created_at) >= datetime('now', ?)"); params.push(`-${days} days`); }
+  if (query.company) { where.push("j.company_name LIKE ? ESCAPE '\\'"); params.push(`%${likeEscape(query.company)}%`); }
   return { where: where.join(' AND '), params };
 }
 

@@ -53,11 +53,10 @@ async function lastFromLog(re) {
   // 4. complete registration
   await page.fill('#f-full_name', 'QA Student');
   await page.fill('#f-contact_number', '+91 9876543210');
-  await page.fill('#f-password', 'FirstPass123'); await page.fill('#f-confirm_password', 'FirstPass123');
-  await page.fill('#f-graduation_year', '2025');
+  await page.fill('#f-password', 'FirstPass123');
   await page.check('input[name=terms]');
-  await Promise.all([page.waitForURL(/\/student-portal\/profile/, { timeout: 10000 }).catch(() => {}), page.click('#register-form button[type=submit]')]);
-  check(/\/student-portal\/profile/.test(page.url()), 'account created and signed in -> ' + page.url());
+  await Promise.all([page.waitForURL(/\/student-portal\/complete-profile/, { timeout: 10000 }).catch(() => {}), page.click('#register-form button[type=submit]')]);
+  check(/\/student-portal\/complete-profile/.test(page.url()), 'account created and signed in -> ' + page.url());
 
   // 5. forgot password -> link -> reset -> login with the new password
   const ctx2 = await browser.newContext(); const p2 = await ctx2.newPage();

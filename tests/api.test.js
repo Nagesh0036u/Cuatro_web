@@ -189,6 +189,135 @@ describe('email verification at registration', () => {
   });
 });
 
+describe('job seeker wizard, preferences, saved jobs and job filters', () => {
+  let w;
+  test('profile option lists are public and complete', async () => {
+    const c = await newClient();
+    const r = await c.get('/api/meta/profile-options');
+    assert.equal(r.status, 200);
+    for (const k of ['genders', 'countryCodes', 'topCities', 'otherCities', 'functionalAreas', 'totalExperience', 'highestQualifications', 'ugDegrees', 'pgDegrees', 'industries', 'noticePeriods', 'expectedSalary', 'categories']) {
+      assert.ok(r.json[k] && (Array.isArray(r.json[k]) ? r.json[k].length : Object.keys(r.json[k]).length), `${k} present`);
+    }
+    assert.ok(r.json.topCities.includes('Bangalore'));
+  });
+
+  test('sign-up stores gender, country code and the updates opt-in', async () => {
+    w = await registerStudent('Wizard Student', 'wizard@test.local');
+    const p = ctx.db.get("SELECT p.* FROM student_profiles p JOIN users u ON u.id = p.user_id WHERE u.email = 'wizard@test.local'");
+    assert.equal(p.onboarding_step, 1);
+    const bad = await newClient();
+    const tok = await verifyEmail(bad, 'wizard2@test.local');
+    const r = await bad.post('/api/auth/student/register', { verify_token: tok, full_name: 'Wizard Two', email: 'wizard2@test.local', gender: 'Robot', contact_number: '9876543210', password: 'Student123', confirm_password: 'Student123', graduation_year: 2025 });
+    assert.equal(r.status, 422);
+    assert.ok(r.json.fields.gender);
+    const ok = await bad.post('/api/auth/student/register', { verify_token: tok, full_name: 'Wizard Two', email: 'wizard2@test.local', gender: 'Female', country_code: '+91', updates_opt_in: true, contact_number: '9876543210', password: 'Student123', confirm_password: 'Student123', graduation_year: 2025 });
+    assert.equal(ok.status, 201, JSON.stringify(ok.json));
+    const row = ctx.db.get("SELECT u.contact_number, p.gender, p.updates_opt_in FROM users u JOIN student_profiles p ON p.user_id = u.id WHERE u.email = 'wizard2@test.local'");
+    assert.equal(row.gender, 'Female'); assert.equal(row.updates_opt_in, 1); assert.equal(row.contact_number, '+91 9876543210');
+    ctx.db.run("DELETE FROM users WHERE email = 'wizard2@test.local'");
+  });
+
+  test('step 3 is locked until step 2 is done, and step 2 only accepts listed options', async () => {
+    assert.equal((await w.put('/api/student/onboarding/3', {})).status, 409);
+    const empty = await w.put('/api/student/onboarding/2', {});
+    assert.equal(empty.status, 422);
+    for (const f of ['current_city', 'locality', 'functional_area', 'total_experience', 'highest_qualification', 'preferred_role', 'skills']) assert.ok(empty.json.fields[f], `${f} required`);
+    const bad = await w.put('/api/student/onboarding/2', { current_city: 'Atlantis', locality: 'X', functional_area: 'Sales & Business Development', preferred_role: 'Data Scientist', total_experience: '100 years', highest_qualification: 'Graduate', skills: 'Python' });
+    assert.equal(bad.status, 422);
+    assert.ok(bad.json.fields.current_city && bad.json.fields.preferred_role && bad.json.fields.total_experience);
+  });
+
+  test('step 2 and step 3 save every selected option', async () => {
+    const s2 = await w.put('/api/student/onboarding/2', { current_city: 'Bangalore', locality: 'Whitefield', functional_area: 'IT Software - Development', preferred_role: 'Python Developer', total_experience: '2 years', highest_qualification: 'Graduate', skills: 'Python, SQL, Django', has_no_resume: true });
+    assert.equal(s2.status, 200, JSON.stringify(s2.json));
+    assert.equal(s2.json.details.onboarding_step, 3);
+    const noHead = await w.put('/api/student/onboarding/3', { industry: 'IT Services & Consulting' });
+    assert.equal(noHead.status, 422); assert.ok(noHead.json.fields.resume_headline && noHead.json.fields.date_of_birth && noHead.json.fields.degree);
+    const badSpec = await w.put('/api/student/onboarding/3', { resume_headline: 'B.E fresher', date_of_birth: '2002-04-05', industry: 'Fresher / Not applicable', degree: 'B.E', specialisation: 'Fashion Design' });
+    assert.equal(badSpec.status, 422); assert.ok(badSpec.json.fields.specialisation);
+    const young = await w.put('/api/student/onboarding/3', { resume_headline: 'x', date_of_birth: '2024-04-05', industry: 'Software Product', degree: 'B.E', specialisation: 'Computer Science' });
+    assert.ok(young.json.fields.date_of_birth);
+    const s3 = await w.put('/api/student/onboarding/3', {
+      resume_headline: 'B.E fresher in Computer Science', date_of_birth: '2002-04-05', industry: 'Software Product', degree: 'B.E', specialisation: 'Computer Science',
+      college: 'Test Institute', graduation_year: 2024, pg_degree: 'MCA', pg_specialisation: 'Computer Applications', certifications: ['AWS Cloud Practitioner', 'Python for Everybody'],
+      preferred_locations: ['Bangalore', 'Mumbai'], preferred_employment_types: ['Full-time'], preferred_work_modes: ['Hybrid', 'Remote'], preferred_category_id: 1, expected_salary: 600000, notice_period: 'Immediately available'
+    });
+    assert.equal(s3.status, 200, JSON.stringify(s3.json));
+    assert.equal(s3.json.details.onboarding_step, 4);
+    const prof = (await w.get('/api/student/profile')).json.profile;
+    assert.equal(prof.location, 'Bangalore'); assert.equal(prof.experience_years, 2); assert.equal(prof.degree, 'B.E');
+    assert.deepEqual(prof.details.preferred_locations, ['Bangalore', 'Mumbai']);
+    assert.deepEqual(prof.details.certifications, ['AWS Cloud Practitioner', 'Python for Everybody']);
+    assert.equal(prof.details.industry, 'Software Product');
+    // later edits keep other fields
+    const ed = await w.put('/api/student/profile/details', { notice_period: '1 month' });
+    assert.equal(ed.status, 200); assert.equal(ed.json.details.notice_period, '1 month'); assert.equal(ed.json.details.industry, 'Software Product');
+    assert.equal((await w.put('/api/student/profile/details', { preferred_locations: ['A', 'B', 'C', 'D', 'E', 'F'] })).status, 422);
+  });
+
+  test('preferences change the recommendation score only for students who set them', async () => {
+    const { scoreJob, buildCandidate } = require('../server/matching');
+    const job = ctx.db.get("SELECT j.*, c.name AS category_name FROM jobs j JOIN categories c ON c.id = j.category_id WHERE j.title = 'Python Data Engineer'");
+    const prof = ctx.db.get("SELECT p.* FROM student_profiles p JOIN users u ON u.id = p.user_id WHERE u.email = 'wizard@test.local'");
+    const withPrefs = scoreJob(buildCandidate(prof, null), job);
+    assert.ok(withPrefs.breakdown.preferences, 'preferences component present');
+    assert.equal(withPrefs.breakdown.preferences.score, 100);
+    const none = scoreJob(buildCandidate({ ...prof, preferred_locations: '[]', preferred_employment_types: '[]', preferred_work_modes: '[]', preferred_category_id: null, expected_salary: null }, null), job);
+    assert.equal(none.breakdown.preferences, undefined);
+    const wrong = scoreJob(buildCandidate({ ...prof, preferred_locations: '["Delhi"]', preferred_work_modes: '["On-site"]', preferred_employment_types: '["Internship"]' }, null), { ...job, work_mode: 'On-site', location: 'Chennai' });
+    assert.ok(wrong.breakdown.preferences.score < 100);
+  });
+
+  test('saved jobs: save, no duplicates, list, remove, private to each student', async () => {
+    const anon = await newClient();
+    assert.equal((await anon.post('/api/student/saved-jobs', { job_id: jobId })).status, 401);
+    assert.equal((await w.post('/api/student/saved-jobs', { job_id: 999999 })).status, 404);
+    assert.equal((await w.post('/api/student/saved-jobs', { job_id: jobId })).status, 201);
+    assert.equal((await w.post('/api/student/saved-jobs', { job_id: jobId })).status, 201);
+    assert.equal((await w.get('/api/student/saved-jobs')).json.jobs.length, 1);
+    assert.deepEqual((await w.get('/api/student/saved-jobs/ids')).json.ids, [jobId]);
+    assert.equal((await bob.get('/api/student/saved-jobs')).json.jobs.length, 0);
+    const draftId = ctx.db.get("SELECT id FROM jobs WHERE title = 'Draft Role Edited' OR title = 'Draft Role'");
+    if (draftId) assert.equal((await w.post('/api/student/saved-jobs', { job_id: draftId.id })).status, 404);
+    assert.equal((await w.del(`/api/student/saved-jobs/${jobId}`)).status, 200);
+    assert.equal((await w.get('/api/student/saved-jobs')).json.jobs.length, 0);
+  });
+
+  test('job search supports several filters at once', async () => {
+    const c = await newClient();
+    const list = async (q) => (await c.get(`/api/jobs?${q}`)).json;
+    const all = await list('');
+    assert.ok(all.total >= 2);
+    const multiCat = await list('category=1,4');
+    assert.ok(multiCat.jobs.some((j) => j.title === 'Sales Lead') && multiCat.jobs.some((j) => j.title === 'Python Data Engineer'));
+    assert.equal((await list('category=4')).jobs.every((j) => j.category_id === 4), true);
+    const loc = await list('location=Bengaluru,Mumbai');
+    assert.equal(loc.total, all.total);
+    assert.equal((await list('location=Mumbai')).jobs.every((j) => j.location === 'Mumbai'), true);
+    assert.ok((await list('location=Bangalore')).jobs.some((j) => j.location === 'Bengaluru'), 'Bangalore finds Bengaluru jobs');
+    assert.equal((await list('location=Chennai')).total, 0);
+    assert.equal((await list('type=Contract')).jobs.every((j) => j.employment_type === 'Contract'), true);
+    assert.equal((await list('mode=Remote,Hybrid')).total, all.total);
+    assert.equal((await list('mode=Remote')).jobs.every((j) => j.work_mode === 'Remote'), true);
+    const range = await list('salaryMin=1000000&salaryMax=2000000');
+    assert.ok(range.jobs.length >= 1 && range.jobs.every((j) => j.title === 'Sales Lead'));
+    assert.equal((await list('salaryMax=100000')).total, 0);
+    assert.ok((await list('skills=CRM')).jobs.every((j) => /Sales/.test(j.title)));
+    assert.equal((await list('skills=NoSuchSkillXyz')).total, 0);
+    assert.equal((await list('postedWithin=7')).total, all.total);
+    assert.ok((await list('exp=entry')).total >= 1);
+    assert.equal((await list('exp=experienced')).total, 0);
+    assert.equal((await list('category=1&type=Contract')).total, 0, 'filters combine with AND');
+    assert.equal((await list('category=1;DROP TABLE jobs')).status, undefined);
+    assert.ok((await list('')).total >= 2, 'jobs table still intact');
+  });
+
+  test('wizard account cleanup', async () => {
+    ctx.db.run("DELETE FROM users WHERE email = 'wizard@test.local'");
+    assert.equal(ctx.db.get("SELECT COUNT(*) AS n FROM users WHERE email = 'wizard@test.local'").n, 0);
+  });
+});
+
 describe('student accounts', () => {
   test('duplicate registration is prevented (case-insensitive)', async () => {
     const c = await newClient();

@@ -17,6 +17,8 @@ const { JOB_SELECT, jobView, isAccepting, notify, notifyHr, newApplicationCode, 
 const router = express.Router();
 router.use(sec.requireStudent);
 router.use('/resume-builder', require('./resumeBuilder'));
+const profileDetails = require('./profileDetails');
+router.use('/', profileDetails.router);
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.maxResumeBytes, files: 1, fields: 5 } });
 
@@ -47,7 +49,8 @@ function profileView(p) {
   return {
     full_name: p.full_name, email: p.email, contact_number: p.contact_number,
     college: p.college, degree: p.degree, specialisation: p.specialisation, graduation_year: p.graduation_year,
-    skills: p.skills, experience: p.experience, experience_years: p.experience_years, location: p.location
+    skills: p.skills, experience: p.experience, experience_years: p.experience_years, location: p.location,
+    details: profileDetails.detailsView(p)
   };
 }
 
@@ -126,7 +129,9 @@ router.get('/profile', (req, res) => {
 
 router.put('/profile', wrap((req, res) => {
   const p = profileOf(req);
-  const v = new Validator(req.body)
+  const keep = { full_name: p.full_name, contact_number: p.contact_number, college: p.college, degree: p.degree, specialisation: p.specialisation,
+    graduation_year: p.graduation_year, skills: p.skills, experience: p.experience, experience_years: p.experience_years, location: p.location };
+  const v = new Validator({ ...keep, ...(req.body || {}) })
     .str('full_name', 'Full name', { min: 2, max: 100 })
     .phone('contact_number', 'Contact number')
     .str('college', 'College / University', { max: 150, required: false })
@@ -384,6 +389,35 @@ router.post('/applications/:code/withdraw', wrap((req, res) => {
     notify(p.id, info.title, info.message(row.job_title), `/student-portal/application-details?id=${encodeURIComponent(row.application_code)}`);
   });
   res.json({ ok: true });
+}));
+
+// ---- saved jobs ----------------------------------------------------------------------------
+router.get('/saved-jobs', (req, res) => {
+  const p = profileOf(req);
+  const rows = db.all(
+    `${JOB_SELECT} JOIN saved_jobs s ON s.job_id = j.id WHERE s.student_id = ? AND j.status IN ('published','closed') ORDER BY s.created_at DESC, s.id DESC`, p.id);
+  const applied = appliedJobIds(p.id);
+  res.json({ jobs: rows.map((r) => ({ ...jobView(r), applied: applied.has(r.id) })) });
+});
+
+router.get('/saved-jobs/ids', (req, res) => {
+  const p = profileOf(req);
+  res.json({ ids: db.all('SELECT job_id FROM saved_jobs WHERE student_id = ?', p.id).map((r) => r.job_id) });
+});
+
+router.post('/saved-jobs', wrap((req, res) => {
+  const p = profileOf(req);
+  const jobId = parseInt(req.body && req.body.job_id, 10);
+  const job = jobId ? db.get("SELECT id FROM jobs WHERE id = ? AND status IN ('published','closed')", jobId) : null;
+  if (!job) throw new HttpError(404, 'This job could not be found.');
+  db.run('INSERT OR IGNORE INTO saved_jobs (student_id, job_id) VALUES (?,?)', p.id, job.id); // duplicates are ignored
+  res.status(201).json({ ok: true, saved: true });
+}));
+
+router.delete('/saved-jobs/:jobId', wrap((req, res) => {
+  const p = profileOf(req);
+  db.run('DELETE FROM saved_jobs WHERE student_id = ? AND job_id = ?', p.id, parseInt(req.params.jobId, 10) || 0);
+  res.json({ ok: true, saved: false });
 }));
 
 // ---- notifications -------------------------------------------------------------------------

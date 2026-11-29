@@ -11,7 +11,7 @@
 
 const { extractSkills, canonicalise, skillCategories } = require('./skills');
 
-const WEIGHTS = { skills: 55, keywords: 15, qualification: 10, experience: 10, category: 10 };
+const WEIGHTS = { skills: 55, keywords: 15, qualification: 10, experience: 10, category: 10, preferences: 15 };
 
 const STOPWORDS = new Set(('a an the and or of to in for with on at by from as is are was were be been being this that these those it its ' +
   'we you your our their they he she i will can may must should would could have has had do does did not no yes but if then than so such ' +
@@ -75,14 +75,26 @@ function buildCandidate(profile, resume) {
   const resumeSkills = extractSkills(resume && resume.extracted_text);
   const textSkills = extractSkills(text);
   const skills = Array.from(new Set([...profileSkills, ...resumeSkills, ...textSkills]));
-  const eduText = [profile && profile.degree, profile && profile.specialisation, resume && resume.extracted_text].filter(Boolean).join(' ');
+  const eduText = [profile && profile.degree, profile && profile.specialisation, profile && profile.pg_degree, profile && profile.doctorate,
+    profile && profile.highest_qualification, resume && resume.extracted_text].filter(Boolean).join(' ');
   const ranks = educationRanks(eduText);
   const years = (profile && profile.experience_years != null && profile.experience_years !== '')
     ? Number(profile.experience_years)
     : extractExperienceYears(text);
+  const jsonList = (v) => { try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a : []; } catch (_) { return []; } };
+  const preferences = {
+    locations: jsonList(profile && profile.preferred_locations).map((x) => String(x).toLowerCase()),
+    employmentTypes: jsonList(profile && profile.preferred_employment_types),
+    workModes: jsonList(profile && profile.preferred_work_modes),
+    categoryId: (profile && profile.preferred_category_id) || null,
+    expectedSalary: (profile && profile.expected_salary) || null
+  };
+  preferences.any = preferences.locations.length > 0 || preferences.employmentTypes.length > 0 || preferences.workModes.length > 0 ||
+    !!preferences.categoryId || !!preferences.expectedSalary;
   return {
     skills,
     profileSkills,
+    preferences,
     resumeSkills,
     text,
     educationRank: ranks.length ? Math.max(...ranks) : 0,
@@ -173,6 +185,35 @@ function scoreJob(candidate, job) {
     const score = Math.min(1, inCategory.length / 3 + (titleHit ? 0.34 : 0));
     parts.category = { score: Math.min(1, score), weight: WEIGHTS.category };
     if (inCategory.length) reasons.push(`${inCategory.length} of your skills belong to the "${job.category_name}" category.`);
+  }
+
+  // --- the candidate's own job preferences (only when the candidate has set some) ------------------
+  const pref = candidate.preferences;
+  if (pref && pref.any) {
+    const checks = [];
+    if (pref.locations.length) {
+      const where = String(job.location || '').toLowerCase();
+      const hit = pref.locations.some((l) => require('./profileOptions').cityTerms(l).some((t) => where.includes(t))) || String(job.work_mode) === 'Remote';
+      checks.push(hit); reasons.push(hit ? 'The job location fits your preferred locations.' : 'The job is outside your preferred locations.');
+    }
+    if (pref.employmentTypes.length) {
+      const hit = pref.employmentTypes.includes(job.employment_type);
+      checks.push(hit); reasons.push(hit ? `It is a ${job.employment_type} role, as you prefer.` : `It is a ${job.employment_type} role; you prefer ${pref.employmentTypes.join(' / ')}.`);
+    }
+    if (pref.workModes.length) {
+      const hit = pref.workModes.includes(job.work_mode);
+      checks.push(hit); reasons.push(hit ? `The work mode (${job.work_mode}) matches your preference.` : `The work mode is ${job.work_mode}; you prefer ${pref.workModes.join(' / ')}.`);
+    }
+    if (pref.categoryId) {
+      const hit = Number(job.category_id) === Number(pref.categoryId);
+      checks.push(hit); if (hit) reasons.push('The job is in your preferred category.');
+    }
+    if (pref.expectedSalary && (job.salary_max || job.salary_min)) {
+      const offered = Number(job.salary_max || job.salary_min);
+      const hit = (job.salary_period || 'year') !== 'year' ? true : offered >= pref.expectedSalary;
+      checks.push(hit); reasons.push(hit ? 'The salary meets your expectation.' : 'The salary is below your expected salary.');
+    }
+    if (checks.length) parts.preferences = { score: checks.filter(Boolean).length / checks.length, weight: WEIGHTS.preferences };
   }
 
   // --- combine (weights are re-normalised across the components that apply) --------------

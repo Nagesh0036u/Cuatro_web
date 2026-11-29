@@ -1336,7 +1336,7 @@ function portalPage({ area, file, title, current, dataPage, crumb }) {
 `;
   page({
     file: `${isAdmin ? 'admin-portal' : 'student-portal'}/${file}.html`, title: `${title}`, desc: `${label} - ${company.name}`, body, p: '/',
-    scripts: [isAdmin ? 'cuatro-admin.js' : 'cuatro-student.js'], dataPage: `${area}-${dataPage}`, noindex: true, cursor: !isAdmin
+    scripts: isAdmin ? ['cuatro-admin.js'] : ['cuatro-student.js', 'cuatro-profile.js'], dataPage: `${area}-${dataPage}`, noindex: true, cursor: !isAdmin
   });
 }
 
@@ -1379,7 +1379,7 @@ ${form.fields}
 `;
   page({
     file: `${isAdmin ? 'admin-portal' : 'student-portal'}/${file}.html`, title, desc: `${title} - ${company.name}`, body, p: '/',
-    scripts: [isAdmin ? 'cuatro-admin.js' : 'cuatro-student.js'], dataPage: `${area}-${dataPage}`, noindex: true, cursor: !isAdmin
+    scripts: isAdmin ? ['cuatro-admin.js'] : ['cuatro-student.js', 'cuatro-profile.js'], dataPage: `${area}-${dataPage}`, noindex: true, cursor: !isAdmin
   });
 }
 
@@ -1409,6 +1409,14 @@ ${jobSeekerBody({ tab, logo: LOGO, companyName: company.name })}`,
 ${field({ name: 'confirm_password', label: 'Confirm new password', type: 'password', required: true, autocomplete: 'new-password' })}`
     },
     footerLinks: '<a href="/student-portal/login">Back to login</a>'
+  });
+
+  // Sign-up wizard, steps 2 and 3 (Experience Details, Employment Details); rendered by cuatro-student.js with cuatro-profile.js
+  page({
+    file: 'student-portal/complete-profile.html', title: 'Complete Your Profile', desc: `Complete your profile - ${company.name}`, p: '/', noindex: true,
+    body: `${pageHeader('Complete Your Profile', [{ href: '/careers.html', label: 'Careers at Cuatro' }, { label: 'Complete Your Profile' }], '/')}
+        <section class="cx-wiz"><div class="container"><div id="app" class="cuatro-app" aria-live="polite"><p class="cuatro-muted">Loading...</p></div></div></section>`,
+    scripts: ['cuatro-student.js', 'cuatro-profile.js'], dataPage: 'student-complete-profile'
   });
 
   // ---- student: portal pages (content is rendered by cuatro-student.js)

@@ -25,6 +25,27 @@ function migrate(conn) {
   const insert = conn.prepare('INSERT OR IGNORE INTO categories (name, sort_order) VALUES (?, ?)');
   CATEGORIES.forEach((name, i) => insert.run(name, i + 1));
   conn.prepare('INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)').run('001_init');
+  addColumns(conn, 'student_profiles', PROFILE_COLUMNS, '002_profile_wizard');
+}
+
+// 002: Job Seeker registration wizard fields. Added with ALTER TABLE so existing databases keep their data.
+const PROFILE_COLUMNS = {
+  gender: 'TEXT', country_code: "TEXT DEFAULT '+91'", updates_opt_in: 'INTEGER NOT NULL DEFAULT 0',
+  current_city: 'TEXT', locality: 'TEXT', functional_area: 'TEXT', preferred_role: 'TEXT', total_experience: 'TEXT',
+  highest_qualification: 'TEXT', has_no_resume: 'INTEGER NOT NULL DEFAULT 0',
+  resume_headline: 'TEXT', date_of_birth: 'TEXT', industry: 'TEXT',
+  pg_degree: 'TEXT', pg_specialisation: 'TEXT', doctorate: 'TEXT', certifications: "TEXT NOT NULL DEFAULT '[]'",
+  preferred_locations: "TEXT NOT NULL DEFAULT '[]'", preferred_employment_types: "TEXT NOT NULL DEFAULT '[]'",
+  preferred_work_modes: "TEXT NOT NULL DEFAULT '[]'", preferred_category_id: 'INTEGER', expected_salary: 'INTEGER',
+  notice_period: 'TEXT', onboarding_step: 'INTEGER NOT NULL DEFAULT 1'
+};
+
+function addColumns(conn, table, columns, migrationName) {
+  const have = new Set(conn.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+  for (const [name, type] of Object.entries(columns)) {
+    if (!have.has(name)) conn.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+  }
+  conn.prepare('INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)').run(migrationName);
 }
 
 function clean(params) {

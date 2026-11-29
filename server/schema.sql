@@ -217,3 +217,13 @@ CREATE TABLE IF NOT EXISTS email_verifications (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_email_verifications_email ON email_verifications(email);
+
+-- Saved jobs (one row per student per job)
+CREATE TABLE IF NOT EXISTS saved_jobs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  student_id INTEGER NOT NULL REFERENCES student_profiles(id) ON DELETE CASCADE,
+  job_id INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (student_id, job_id)
+);
+CREATE INDEX IF NOT EXISTS idx_saved_jobs_student ON saved_jobs(student_id);
